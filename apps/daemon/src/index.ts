@@ -59,10 +59,17 @@ const controlApp = createControlApp({
   instanceId,
   marketplaceStatus: () => runtime?.marketplaceStatus() ?? "disconnected",
   onShutdown: () => setTimeout(() => void shutdown(), 0),
-  revokeCaptureRoute: captureRoutes.revoke,
+  revokeCaptureRoute: async (routeId) => {
+    const route = captureRoutes.find(routeId);
+    const revoked = await captureRoutes.revoke(routeId);
+    return route && runtime
+      ? { calls: await runtime.finishRun(route.captureRunId), revoked }
+      : { revoked };
+  },
   ...(runtime
     ? {
         abortMultipart: runtime.abortMultipart,
+        calls: runtime.calls,
         clearTraceCache: runtime.clearTraceCache,
         commitDataset: runtime.commitDataset,
         deleteTrace: runtime.deleteTrace,

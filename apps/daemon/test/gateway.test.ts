@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { zstdCompressSync } from "node:zlib";
 
 import type { ObservedProviderExchange } from "@traice/domain";
 
 import {
+  type CallOutcome,
   createAnthropicGateway,
   createGatewayScheduler,
   createOpenAiGateway,
@@ -216,5 +218,123 @@ describe("Anthropic fixed-upstream gateway", () => {
       },
     });
     expect(captures[0]?.requestHeaders).not.toHaveProperty("x-api-key");
+  });
+});
+
+describe("Codex signed in with ChatGPT", () => {
+  const request = JSON.stringify({ input: "synthetic", model: "gpt-test", stream: true });
+  const setup = (respond: () => Response) => {
+    const scheduler = createGatewayScheduler();
+    const captures: ObservedProviderExchange[] = [];
+    const outcomes: CallOutcome[] = [];
+    const forwarded: { body: Uint8Array; headers: Headers; url: string }[] = [];
+    const app = createOpenAiGateway({
+      adapterCapability: "local-capability",
+      capture: async (exchange) => {
+        captures.push(exchange);
+      },
+      captureEnabled: () => true,
+      client: "codex",
+      fetchUpstream: async (input, init) => {
+        const sent = new Request(input, init);
+        forwarded.push({
+          body: new Uint8Array(await sent.clone().arrayBuffer()),
+          headers: sent.headers,
+          url: sent.url,
+        });
+        return respond();
+      },
+      onOutcome: (outcome) => {
+        outcomes.push(outcome);
+      },
+      scheduler,
+      upstreamOrigin: "https://api.openai.com",
+    });
+    return { app, captures, forwarded, outcomes, scheduler };
+  };
+  const base = "http://127.0.0.1/openai/local-capability/v1";
+  const login = { authorization: "Bearer chatgpt-session", "chatgpt-account-id": "account" };
+
+  test("forwards the compressed bytes untouched to the ChatGPT backend and records the decoded call", async () => {
+    const { app, captures, forwarded, outcomes, scheduler } = setup(() => new Response(
+      'data: {"type":"response.completed","response":{"usage":{"input_tokens":9,"input_tokens_details":{"cached_tokens":4},"output_tokens":5,"output_tokens_details":{"reasoning_tokens":2}}}}\n\n'
+    ));
+    const compressed = new Uint8Array(zstdCompressSync(request));
+    const response = await app.request(`${base}/responses?trace=1`, {
+      body: compressed,
+      headers: { ...login, "content-encoding": "zstd", "content-type": "application/json" },
+      method: "POST",
+    });
+    await response.text();
+    await scheduler.drain();
+
+    expect(forwarded[0]?.url).toBe("https://chatgpt.com/backend-api/codex/responses?trace=1");
+    expect(forwarded[0]?.body).toEqual(compressed);
+    expect(forwarded[0]?.headers.get("content-encoding")).toBe("zstd");
+    expect(captures[0]).toMatchObject({
+      model: "gpt-test",
+      path: "/v1/responses",
+      requestBody: { input: "synthetic" },
+      usage: { cacheReadInputTokens: 4, inputTokens: 9, outputTokens: 5, reasoningOutputTokens: 2 },
+    });
+    expect(outcomes).toEqual([{ kind: "recorded" }]);
+  });
+
+  test("keeps API-key calls on the OpenAI API", async () => {
+    const { app, forwarded, scheduler } = setup(() => new Response("{}"));
+    await app.request(`${base}/responses`, {
+      body: request,
+      headers: { authorization: "Bearer sk-synthetic" },
+      method: "POST",
+    });
+    await scheduler.drain();
+    expect(forwarded[0]?.url).toBe("https://api.openai.com/v1/responses");
+  });
+
+  test("answers a WebSocket attempt with 426 so Codex switches to HTTPS", async () => {
+    const { app, forwarded } = setup(() => new Response("{}"));
+    const response = await app.request(`${base}/responses`, {
+      headers: { ...login, upgrade: "websocket" },
+    });
+    expect(response.status).toBe(426);
+    expect(forwarded).toHaveLength(0);
+  });
+
+  test("reports a refused call and an unreadable reply instead of recording them", async () => {
+    const refused = setup(() => new Response("{}", { status: 401 }));
+    expect((await refused.app.request(`${base}/responses`, { body: request, headers: login, method: "POST" })).status).toBe(401);
+    await refused.scheduler.drain();
+    expect(refused.captures).toHaveLength(0);
+    expect(refused.outcomes).toEqual([{ kind: "provider_rejected", status: 401 }]);
+
+    const unreadable = setup(() => new Response("data: THIS IS NOT JSON\n\n"));
+    await unreadable.app.request(`${base}/responses`, { body: request, headers: login, method: "POST" });
+    await unreadable.scheduler.drain();
+    expect(unreadable.captures).toHaveLength(0);
+    expect(unreadable.outcomes).toEqual([{ kind: "failed" }]);
+  });
+
+  test("forwards Codex's own memory calls without recording them", async () => {
+    const prompt = "## Memory Writing Agent: Phase 2 (Consolidation)\n\nnotes from another project";
+    const send = async (body: unknown, headers: Record<string, string> = {}) => {
+      const { app, captures, forwarded, outcomes, scheduler } = setup(() => new Response("{}"));
+      await app.request(`${base}/responses`, {
+        body: JSON.stringify(body),
+        headers: { ...login, ...headers },
+        method: "POST",
+      });
+      await scheduler.drain();
+      return { forwarded: forwarded.length, outcomes: outcomes.length, recorded: captures.length };
+    };
+    const skipped = { forwarded: 1, outcomes: 0, recorded: 0 };
+    const message = { content: [{ text: prompt, type: "input_text" }], role: "user", type: "message" };
+    expect(await send({ input: "hi", model: "gpt-test" }, { "x-openai-memgen-request": "true" })).toEqual(skipped);
+    expect(await send({ input: [message], model: "gpt-test" })).toEqual(skipped);
+    expect(await send({ input: "hi", instructions: prompt, model: "gpt-test" })).toEqual(skipped);
+    // A session that merely reads that prompt from a file is still the user's work.
+    expect(await send({
+      input: [{ call_id: "c1", output: prompt, type: "function_call_output" }],
+      model: "gpt-test",
+    })).toEqual({ forwarded: 1, outcomes: 1, recorded: 1 });
   });
 });

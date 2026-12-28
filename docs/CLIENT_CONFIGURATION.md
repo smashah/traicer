@@ -8,7 +8,7 @@ The fixed gateway is the preferred connection mode. It accepts configured Anthro
 
 1. Start Traicer and copy the **Gateway** URL shown by the desktop app.
 2. Set that value as the provider base URL in the coding client.
-3. Keep the normal Anthropic or OpenAI API key configured in the client. Traicer forwards safe authentication headers to the original provider and does not act as the provider account.
+3. Keep the normal Anthropic or OpenAI API key configured in the client. Traicer forwards safe authentication headers to the original provider and does not act as the provider account. Codex can use either an OpenAI API key or its ChatGPT login; see [Codex sign-in](#codex-sign-in).
 4. Send a successful request to a supported path, then check **Local trace lifecycle** in Traicer.
 
 For Claude Code, the provider base URL is normally supplied with `ANTHROPIC_BASE_URL`:
@@ -55,3 +55,14 @@ If the coding client cannot reach its provider, switch it back to the original p
 ## CLI routing
 
 The CLI keeps capability-bearing URLs out of its output. Link the current repository with `traicer project link`, keep `traicer start` running, and generate a preview launch with `traicer run -- claude`, `traicer run -- codex`, or `traicer run -- opencode`. Per-harness status is listed in the [acceptance evidence](../README.md#compatibility-and-preview-limits). The CLI attempts to revoke the route when the client exits; a failed revocation produces a warning, and the route expires within 12 hours or when the daemon stops.
+
+## Codex sign-in
+
+`traicer run -- codex` works with both ways of signing in to Codex, with nothing to configure:
+
+- **ChatGPT login:** calls go to `https://chatgpt.com/backend-api/codex`, the address Codex uses for that login. Traicer recognises them by the account header Codex sends.
+- **OpenAI API key:** calls go to the OpenAI origin in `traicer.config.json`.
+
+Codex first tries a WebSocket. Traicer records HTTPS calls only, so it answers with status 426 and Codex uses HTTPS for the session.
+
+Check that your agreement with the provider lets you sell what you record. Signing in through Traicer doesn't change those terms.

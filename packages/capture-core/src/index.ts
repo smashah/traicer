@@ -1,9 +1,12 @@
 import {
+  bytesToBase64Url,
   encryptTraceEnvelope,
   sha256Hex,
   signBytes,
 } from "@traice/crypto";
 import {
+  AGENT_INSTRUCTIONS_SCHEMA,
+  type AgentInstructionsSetting,
   CANONICAL_TRACE_SCHEMA,
   type CanonicalTrace,
   MANIFEST_SCHEMA,
@@ -16,6 +19,7 @@ import {
   type SafeManifest,
   type SafeUploadReceipt,
   type SignedSafeManifest,
+  type WithheldAgentInstructions,
 } from "@traice/domain";
 import {
   canonicalBytes,
@@ -41,6 +45,7 @@ export interface MarketplaceManifestSink {
 }
 
 export interface CaptureEngineConfig {
+  readonly agentInstructions?: AgentInstructionsSetting;
   readonly bucketAlias: string;
   readonly deviceId: string;
   readonly policy: CapturePolicyV1;
@@ -107,7 +112,7 @@ export const createCaptureEngine = (
   capture: async (observed: ObservedProviderExchange): Promise<CaptureOutcome> => {
     let stage: "privacy" | "encryption" | "storage" | "manifest" = "privacy";
     try {
-      const { report, trace } = redactExchange(observed, config.policy);
+      const { agentInstructions, report, trace: redacted } = redactExchange(observed, config.policy);
       hooks.observed?.({
         ...(observed.captureRunId ? { captureRunId: observed.captureRunId } : {}),
         capturedAt: observed.capturedAt,
@@ -116,15 +121,51 @@ export const createCaptureEngine = (
         provider: observed.provider,
         traceId: observed.traceId,
       });
+      const withheld: WithheldAgentInstructions = { count: agentInstructions.length };
+      const kept = withheld.count > 0 && config.agentInstructions !== "never";
+      stage = "encryption";
+      const instructions = kept
+        ? await encryptTraceEnvelope({
+            canonicalBytes: canonicalBytes({
+              // Without the salt, a buyer could test the hash in the trace against
+              // public instruction files to work out which project this is.
+              salt: bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32))),
+              schema: AGENT_INSTRUCTIONS_SCHEMA,
+              texts: agentInstructions,
+            }),
+            traceId: observed.traceId,
+            wrappingKey: config.wrappingKey,
+          })
+        : undefined;
+      const trace: CanonicalTrace = withheld.count === 0 ? redacted : {
+        ...redacted,
+        traice: {
+          ...redacted.traice,
+          withheld: {
+            agentInstructions: instructions
+              ? {
+                  canonicalHash: instructions.canonicalHash,
+                  ciphertextHash: instructions.ciphertextHash,
+                  count: withheld.count,
+                }
+              : withheld,
+          },
+        },
+      };
       hooks.redacted?.({ trace, traceId: observed.traceId });
       const plaintext = canonicalBytes(trace);
-      stage = "encryption";
       const encrypted = await encryptTraceEnvelope({
         canonicalBytes: plaintext,
         traceId: observed.traceId,
         wrappingKey: config.wrappingKey,
       });
       stage = "storage";
+      if (instructions) {
+        await objectStore.putEnvelope({
+          bytes: instructions.bytes,
+          ciphertextHash: instructions.ciphertextHash,
+        });
+      }
       const receipt = await objectStore.putEnvelope({
         bytes: encrypted.bytes,
         ciphertextHash: encrypted.ciphertextHash,
@@ -173,7 +214,8 @@ export const createCaptureEngine = (
       storageCapabilityProfileId: receipt.storageCapabilityProfileId,
       storageIntegrityAssurance: receipt.integrityAssurance,
       storageKind: "s3_compatible",
-      toolCallCount: countToolCalls(trace),
+      // Each request replays the whole conversation, so count only new calls.
+      toolCallCount: countToolCalls(trace.span.attributes["gen_ai.output.messages"] ?? []),
       verificationTier: "self_attested",
       } satisfies SafeManifest;
       const signature = await signBytes(

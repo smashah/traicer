@@ -59,6 +59,10 @@ export const createCaptureRouteRegistry = (
   };
 
   return {
+    find: (routeId: string): CaptureRoute | undefined => {
+      const tokenHash = tokenHashByRouteId.get(routeId.trim().toLowerCase());
+      return tokenHash === undefined ? undefined : byTokenHash.get(tokenHash);
+    },
     issue: async (input: CaptureRouteInput): Promise<{
       readonly expiresAt: string;
       readonly routeId: string;

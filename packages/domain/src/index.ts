@@ -6,6 +6,25 @@ export const OTEL_GENAI_SEMCONV_COMMIT = "b694ec35855d8eccfacd5b09e4b72a808b3630
 export const OTEL_GENAI_SCHEMA_URL = "https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev" as const;
 export const OTEL_GENAI_PIPELINE_VERSION = "otel-genai/1" as const;
 
+// builtin/1 traces stay readable; new captures are written with DETECTOR_VERSION.
+export const DETECTOR_VERSIONS = ["builtin/1", "builtin/2"] as const;
+export type DetectorVersion = (typeof DETECTOR_VERSIONS)[number];
+export const DETECTOR_VERSION = "builtin/2" as const satisfies DetectorVersion;
+
+// What happens to the user's own instruction files, memories and skill lists.
+// They are always cut out of the trace. "on-request" keeps them beside it, for a
+// buyer whose signed agreement includes them; "never" discards them.
+export const AGENT_INSTRUCTIONS_SETTINGS = ["on-request", "never"] as const;
+export type AgentInstructionsSetting = (typeof AGENT_INSTRUCTIONS_SETTINGS)[number];
+export const AGENT_INSTRUCTIONS_SCHEMA = "traice.agent-instructions/1" as const;
+
+export interface WithheldAgentInstructions {
+  // Set only when the text was kept: the hashes of its canonical and encrypted forms.
+  readonly canonicalHash?: string;
+  readonly ciphertextHash?: string;
+  readonly count: number;
+}
+
 export type CaptureStatus = "healthy" | "paused" | "degraded" | "error";
 
 export type CaptureProvider = "anthropic" | "openai";
@@ -84,7 +103,7 @@ export interface ObservedProviderExchange {
 }
 
 export interface RedactionReport {
-  readonly detectorVersion: "builtin/1";
+  readonly detectorVersion: DetectorVersion;
   readonly profile: string;
   readonly replacements: Readonly<Record<string, number>>;
 }
@@ -172,11 +191,18 @@ export const CanonicalTraceSchema = Schema.Struct({
       statusCode: NonNegativeInteger,
     }),
     redaction: Schema.Struct({
-      detectorVersion: Schema.Literal("builtin/1"),
+      detectorVersion: Schema.Literal(...DETECTOR_VERSIONS),
       profile: Schema.String.pipe(Schema.minLength(1)),
       replacements: Schema.Record({ key: Schema.String, value: NonNegativeInteger }),
     }),
     traceId: Schema.String.pipe(Schema.minLength(1)),
+    withheld: Schema.optional(Schema.Struct({
+      agentInstructions: Schema.Struct({
+        canonicalHash: Schema.optional(Schema.String),
+        ciphertextHash: Schema.optional(Schema.String),
+        count: NonNegativeInteger,
+      }),
+    })),
   }),
 });
 
@@ -247,6 +273,7 @@ export interface CanonicalTrace {
     readonly providerResponse: { readonly body: unknown; readonly statusCode: number };
     readonly redaction: RedactionReport;
     readonly traceId: string;
+    readonly withheld?: { readonly agentInstructions: WithheldAgentInstructions };
   };
 }
 

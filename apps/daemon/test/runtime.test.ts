@@ -2,9 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import type { CaptureBootstrapV2 } from "@traice/api-contract";
 import {
+  base64UrlToBytes,
   bytesToBase64Url,
+  decryptFromX25519Recipient,
   decryptTraceEnvelope,
   generateDeviceSigningKeyPair,
+  sha256Hex,
 } from "@traice/crypto";
 import { openOperationalState } from "@traice/state-sqlite";
 
@@ -224,6 +227,174 @@ describe("daemon capture runtime", () => {
     expect(failOpen.status).toBe(200);
     await runtime.scheduler.drain();
     expect(runtime.storageReady()).toBeFalse();
+    state.close();
+  });
+});
+
+describe("agent instructions", () => {
+  const secretNote = "Jane leads infrastructure at Acme";
+  const setup = async (agentInstructions?: "never" | "on-request") => {
+    const objects = new Map<string, Uint8Array>();
+    const storage = Bun.serve({
+      fetch: async (request) => {
+        const path = new URL(request.url).pathname;
+        if (request.method === "PUT") {
+          objects.set(path, new Uint8Array(await request.arrayBuffer()));
+          return new Response(null, { headers: { etag: '"fixture"' } });
+        }
+        if (request.method === "DELETE") {
+          objects.delete(path);
+          return new Response(null, { status: 204 });
+        }
+        const bytes = objects.get(path);
+        if (!bytes) {
+          return new Response(
+            "<Error><Code>NoSuchKey</Code><Message>missing</Message></Error>",
+            { headers: { "content-type": "application/xml" }, status: 404 }
+          );
+        }
+        return request.method === "HEAD"
+          ? new Response(null, {
+              headers: {
+                "content-length": String(bytes.byteLength),
+                "x-amz-meta-traice-sha256": path.match(/[a-f0-9]{64}/)?.[0] ?? "",
+              },
+            })
+          : new Response(Uint8Array.from(bytes).buffer);
+      },
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    servers.push(storage);
+    const keys = await generateDeviceSigningKeyPair();
+    const databasePath = `/tmp/traicer-runtime-${crypto.randomUUID()}.db`;
+    databasePaths.push(databasePath);
+    const state = openOperationalState(databasePath);
+    const recipient = await crypto.subtle.generateKey("X25519", true, ["deriveBits"]);
+    if (!("privateKey" in recipient)) throw new Error("Expected an X25519 key pair");
+    const work: { value: Record<string, unknown>[] } = { value: [] };
+    const envelopes: string[] = [];
+    const runtime = createCaptureRuntime(
+      {
+        ...(agentInstructions ? { agentInstructions } : {}),
+        adapters: [{ allowedPaths: ["/v1/responses"], provider: "openai", upstreamOrigin: "https://api.openai.com" }],
+        bucketAlias: "seller-store-01",
+        deviceId: crypto.randomUUID(),
+        legacyAdapterCapability: "local-capability-000",
+        legacyClient: "codex",
+        marketplace: { apiBaseUrl: "https://api.traice.market", credential: "capability" },
+        policy: {
+          capturePolicyId: crypto.randomUUID(),
+          pipelineVersion: "otel-genai/1",
+          policyVersion: "1",
+          redactionProfile: "strict-default",
+        },
+        signerKeyId: keys.keyId,
+        signingPrivateKey: keys.privateKey,
+        storage: {
+          accessKeyId: "fixture-access",
+          addressingStyle: "path",
+          bucket: "seller-bucket",
+          endpoint: `http://127.0.0.1:${storage.port}`,
+          prefix: "traice",
+          secretAccessKey: "fixture-secret",
+          signingRegion: "auto",
+          storageCapabilityProfileId: "loopback-s3-v1",
+        },
+      },
+      bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32))),
+      state,
+      {
+        marketplaceFetch: async (request) => {
+          if (request.url.endsWith("/v1/traicer/work")) return Response.json({ data: work.value });
+          const body = await request.json() as { envelopeCiphertext?: string };
+          if (body.envelopeCiphertext) envelopes.push(body.envelopeCiphertext);
+          return Response.json({ data: { id: "fixture", status: "ok" }, success: true });
+        },
+        upstreamFetch: async () => Response.json({ output: [], status: "completed" }),
+      }
+    );
+    await runtime.initialize();
+    await runtime.scheduler.drain();
+    await runtime.gateway.request("http://127.0.0.1/openai/local-capability-000/v1/responses", {
+      body: JSON.stringify({
+        input: [
+          { content: [{ text: `# AGENTS.md instructions\n${secretNote}`, type: "input_text" }], role: "user", type: "message" },
+          { content: [{ text: "Fix the login bug", type: "input_text" }], role: "user", type: "message" },
+        ],
+        model: "gpt-test",
+      }),
+      method: "POST",
+    });
+    await runtime.scheduler.drain();
+    const { canonicalHash } = state.committedManifests()[0]!.manifest;
+    const deliverWith = async (terms: Record<string, unknown>) => {
+      work.value = [{
+        agreement: { terms },
+        buyerKey: {
+          algorithm: "X25519",
+          fingerprint: "buyer",
+          publicKey: bytesToBase64Url(new Uint8Array(await crypto.subtle.exportKey("raw", recipient.publicKey))),
+        },
+        dataset: { datasetRoot: "root", id: "dataset", orderedManifestCommitments: [canonicalHash] },
+        quote: { id: "quote", licenceVersion: "1" },
+        request: { id: "request", intendedUse: "Evaluate coding agents", rightsTerms: terms },
+      }];
+      await runtime.prepareDelivery("request");
+      const capability = JSON.parse(new TextDecoder().decode(
+        await decryptFromX25519Recipient(recipient.privateKey, envelopes.at(-1)!)
+      )) as {
+        agentInstructions?: { canonicalHash: string; traceCanonicalHash: string; url: string }[];
+        objects: { canonicalHash: string; url: string }[];
+        wrappingKey: string;
+      };
+      const open = async (url: string) => decryptTraceEnvelope({
+        envelope: new Uint8Array(await (await fetch(url)).arrayBuffer()),
+        wrappingKey: base64UrlToBytes(capability.wrappingKey),
+      });
+      return { capability, open };
+    };
+    return { canonicalHash, deliverWith, objects, runtime, state };
+  };
+
+  test("delivers a recording without them unless the signed terms include them", async () => {
+    const { canonicalHash, deliverWith, runtime, state } = await setup();
+
+    const plain = await deliverWith({ agentInstructions: "excluded" });
+    expect(plain.capability.agentInstructions).toBeUndefined();
+    const text = new TextDecoder().decode(await plain.open(plain.capability.objects[0]!.url));
+    expect(text).toContain("Fix the login bug");
+    expect(text).not.toContain(secretNote);
+    expect((await deliverWith({})).capability.agentInstructions).toBeUndefined();
+
+    const asked = await deliverWith({ agentInstructions: "included" });
+    const [instructions] = asked.capability.agentInstructions!;
+    expect(instructions?.traceCanonicalHash).toBe(canonicalHash);
+    const opened = await asked.open(instructions!.url);
+    expect(new TextDecoder().decode(opened)).toContain(secretNote);
+    // The trace the buyer already verified names this exact text.
+    expect(text).toContain(`"canonicalHash":"${await sha256Hex(opened)}"`);
+    await runtime.scheduler.drain();
+    state.close();
+  });
+
+  test("deletes them together with their recording", async () => {
+    const { objects, runtime, state } = await setup();
+    expect(objects.size).toBe(2);
+    await runtime.deleteTrace(state.traces(10, 0)[0]!.traceId, "seller requested deletion");
+    expect(objects.size).toBe(0);
+    state.close();
+  });
+
+  test("never keeps them when the seller says so, and refuses an agreement that needs them", async () => {
+    const { deliverWith, objects, runtime, state } = await setup("never");
+    expect(objects.size).toBe(1);
+    const { capability, open } = await deliverWith({ agentInstructions: "included" });
+    expect(capability.agentInstructions).toEqual([]);
+    const text = new TextDecoder().decode(await open(capability.objects[0]!.url));
+    expect(text).toContain('"withheld":{"agentInstructions":{"count":1}}');
+    expect(text).not.toContain(secretNote);
+    await expect(runtime.proposeAgreement("request")).rejects.toThrow("never keep them");
     state.close();
   });
 });
