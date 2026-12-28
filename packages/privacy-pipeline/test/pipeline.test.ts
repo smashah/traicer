@@ -302,3 +302,155 @@ describe("privacy pipeline", () => {
     );
   });
 });
+
+describe("secret detection", () => {
+  const capture = (requestBody: unknown) => redactExchange({ ...observed, requestBody }, policy);
+  const fake = "a1B2c3D4".repeat(5);
+  // Assembled at run time so secret scanners do not flag this file.
+  const secrets: Readonly<Record<string, readonly [text: string, secret: string]>> = {
+    "authorization header": [`curl -H 'Authorization: Bearer ${fake}'`, fake],
+    "camelCase JSON in a string": [`{"apiKey":"${fake}"}`, fake],
+    "env file line": ["DB_PASSWORD=hunter2hunter2", "hunter2hunter2"],
+    "escaped JSON in a string": [String.raw`{\"password\":\"hunter2hunter2\"}`, "hunter2hunter2"],
+    "AWS secret": [`AWS_SECRET_ACCESS_KEY=${fake}/x+y`, fake],
+    "GitHub classic token": [`ghp_${fake}`, fake],
+    "GitHub fine-grained token": [`github_pat_${fake}`, fake],
+    "GitLab token": [`glpat-${fake}`, fake],
+    "Google key": [`AIza${fake}`, fake],
+    "npm token": [`npm_${fake}`, fake],
+    "quoted code literal": [`const password = "hunter2hunter2";`, "hunter2hunter2"],
+    "Redis URL": ["redis://user:hunter2hunter2@cache.internal:6379", "hunter2hunter2"],
+    "Slack token": [`xoxb-1234567890-${fake}`, fake],
+    "Stripe key": [`sk_${"live"}_${fake}`, fake],
+  };
+
+  for (const [name, [text, secret]] of Object.entries(secrets)) {
+    test(`removes a secret written as: ${name}`, () => {
+      const { trace } = capture({
+        input: [
+          { content: [{ text, type: "input_text" }], role: "user", type: "message" },
+          { call_id: "call_1", output: text, type: "function_call_output" },
+          { arguments: JSON.stringify({ note: text }), call_id: "call_2", name: "run", type: "function_call" },
+        ],
+        model: "gpt-test",
+      });
+      expect(canonicalJson(trace)).not.toContain(secret);
+    });
+  }
+
+  test("removes sensitive fields inside serialised tool arguments and keeps them valid JSON", () => {
+    const { trace } = capture({
+      input: [{
+        arguments: JSON.stringify({ password: "hunter2", path: "a.ts" }),
+        call_id: "call_1",
+        name: "login",
+        type: "function_call",
+      }],
+      model: "gpt-test",
+    });
+    expect(trace.span.attributes["gen_ai.input.messages"]?.[0]?.parts[0]?.arguments).toEqual({
+      password: "<REDACTED:SECRET_VALUE:1>",
+      path: "a.ts",
+    });
+  });
+
+  test("leaves ordinary code that mentions tokens and passwords alone", () => {
+    const code = [
+      "const maxTokens = 4096;",
+      "function login(password: string, token?: Uint8Array) {}",
+      "const token = await getToken(user);",
+      "const key = process.env.API_KEY;",
+      "TOKEN=$OTHER_TOKEN",
+      "API_KEY=process.env.KEY",
+      "MAX_TOKENS=200000",
+      "see https://example.com:8080/docs?token_count=3",
+      'type Secret = { password: "" };',
+    ].join("\n");
+    const { report, trace } = capture({
+      input: [{ content: [{ text: code, type: "input_text" }], role: "user", type: "message" }],
+      model: "gpt-test",
+    });
+    expect(trace.span.attributes["gen_ai.input.messages"]?.[0]?.parts[0]?.content).toBe(code);
+    expect(report.replacements).toEqual({});
+  });
+
+  test("removes the identifiers Codex sends about the install, thread and repository", () => {
+    const { trace } = capture({
+      client_metadata: { "x-codex-turn-metadata": "git@github.com:seller/private.git" },
+      input: "hi",
+      model: "gpt-test",
+      prompt_cache_key: "thread-identifier",
+    });
+    const encoded = canonicalJson(trace);
+    expect(encoded).not.toContain("seller/private");
+    expect(encoded).not.toContain("thread-identifier");
+  });
+
+  test("masks the home folder name but keeps paths comparable", () => {
+    const { trace } = capture({
+      input: String.raw`/Users/janedoe/app/a.ts /Users/janedoe/app C:\Users\janedoe\app /tmp/-Users-janedoe-app /Users/Shared/x https://example.com/home/page`,
+      model: "gpt-test",
+    });
+    expect(trace.span.attributes["gen_ai.input.messages"]?.[0]?.parts[0]?.content).toBe(
+      String.raw`/Users/<REDACTED:HOME_USER>/app/a.ts /Users/<REDACTED:HOME_USER>/app C:\Users\<REDACTED:HOME_USER>\app /tmp/-Users-<REDACTED:HOME_USER>-app /Users/Shared/x https://example.com/home/page`
+    );
+  });
+
+  test("handles large opaque payloads quickly", () => {
+    const started = performance.now();
+    capture({ input: "aB3-_x.".repeat(150_000), model: "gpt-test" });
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
+});
+
+describe("Codex Responses items", () => {
+  test("keeps who said and did what", () => {
+    const { trace } = redactExchange({
+      ...observed,
+      requestBody: {
+        input: [
+          { role: "developer", tools: [
+            { format: { type: "grammar" }, name: "exec", type: "custom" },
+            { name: "agents", tools: [{ name: "spawn_agent", type: "function" }], type: "namespace" },
+          ], type: "additional_tools" },
+          { content: [{ text: "Rules", type: "input_text" }], role: "developer", type: "message" },
+          { content: [{ text: "Fix it", type: "input_text" }], role: "user", type: "message" },
+          { encrypted_content: "opaque", summary: [], type: "reasoning" },
+          { call_id: "c1", input: "*** Begin Patch", name: "apply_patch", type: "custom_tool_call" },
+          { call_id: "c1", output: "patched", type: "custom_tool_call_output" },
+          { arguments: '{"cmd":"ls"}', call_id: "c2", name: "exec_command", type: "function_call" },
+          { call_id: "c2", output: "a.txt", type: "function_call_output" },
+          { action: { command: ["ls"], type: "exec" }, call_id: "c3", type: "local_shell_call" },
+        ],
+        model: "gpt-test",
+      },
+    }, policy);
+    const attributes = trace.span.attributes;
+    expect(attributes["gen_ai.tool.definitions"]?.map(({ name }) => name)).toEqual(["exec", "spawn_agent"]);
+    expect(attributes["gen_ai.input.messages"]).toEqual([
+      { parts: [{ content: "Rules", type: "text" }], role: "system" },
+      { parts: [{ content: "Fix it", type: "text" }], role: "user" },
+      { parts: [{ arguments: "*** Begin Patch", id: "c1", name: "apply_patch", type: "tool_call" }], role: "assistant" },
+      { parts: [{ id: "c1", response: "patched", type: "tool_call_response" }], role: "tool" },
+      { parts: [{ arguments: { cmd: "ls" }, id: "c2", name: "exec_command", type: "tool_call" }], role: "assistant" },
+      { parts: [{ id: "c2", response: "a.txt", type: "tool_call_response" }], role: "tool" },
+      { parts: [{ arguments: { command: ["ls"], type: "exec" }, id: "c3", name: "local_shell", type: "tool_call" }], role: "assistant" },
+    ]);
+  });
+
+  test("rebuilds the output from streamed items when the final response has none", () => {
+    const { trace } = redactExchange({
+      ...observed,
+      responseBody: { events: [
+        { response: { id: "r1" }, type: "response.created" },
+        { item: { call_id: "c1", input: "ls", name: "exec", type: "custom_tool_call" }, type: "response.output_item.done" },
+        { response: { id: "r1", output: [], status: "completed" }, type: "response.completed" },
+      ] },
+    }, policy);
+    expect(trace.span.attributes["gen_ai.output.messages"]).toEqual([{
+      finish_reason: "stop",
+      parts: [{ arguments: "ls", id: "c1", name: "exec", type: "tool_call" }],
+      role: "assistant",
+    }]);
+  });
+});

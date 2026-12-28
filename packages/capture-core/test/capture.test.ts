@@ -114,5 +114,41 @@ describe("capture engine", () => {
         canonicalBytes(outcome.manifest.manifest)
       )
     ).toBe(true);
+  
+    // The marketplace rejects unknown fields and versions. Before changing this
+    // list, ship the matching change to traice-market apps/api/src/orpc/lib/manifest.ts.
+    expect(submitted[0]?.manifest.schema).toBe("traice.manifest/3");
+    expect(Object.keys(submitted[0]?.manifest ?? {}).sort()).toEqual([
+      "adapter",
+      "bucketAlias",
+      "canonicalHash",
+      "canonicalTraceSchema",
+      "capturePolicyId",
+      "capturedAt",
+      "ciphertextHash",
+      "client",
+      "clientManifestId",
+      "deviceId",
+      "encryptedBytes",
+      "inputTokens",
+      "model",
+      "objectLocatorCommitment",
+      "otelSchemaUrl",
+      "otelSemconvCommit",
+      "outputTokens",
+      "pipelineVersion",
+      "policyVersion",
+      "projectScopeId",
+      "provenance",
+      "provider",
+      "redaction",
+      "schema",
+      "signerKeyId",
+      "storageCapabilityProfileId",
+      "storageIntegrityAssurance",
+      "storageKind",
+      "toolCallCount",
+      "verificationTier",
+    ]);
   });
 });

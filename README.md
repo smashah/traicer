@@ -129,12 +129,17 @@ The current `strict-default` pipeline removes transport headers such as `authori
 
 Within request and response bodies, it replaces sensitive field names and recognises these built-in string patterns:
 
-- private keys;
-- OpenAI-style keys;
-- AWS access-key IDs;
-- JSON Web Tokens;
-- PostgreSQL, MySQL, and MongoDB connection URLs;
-- email addresses.
+- private keys and JSON Web Tokens;
+- OpenAI, Anthropic, AWS, Google, Stripe, SendGrid and Hugging Face keys;
+- GitHub, GitLab, Slack, npm and PyPI tokens;
+- bearer credentials, database connection URLs, and passwords inside any other URL;
+- quoted values and `.env` lines whose name ends in a word such as `password`, `secret`, `token` or `api_key`;
+- email addresses;
+- the user name in home-folder paths.
+
+It also removes the install, thread and repository identifiers that Codex attaches to each request.
+
+Traicer does **not** remove instruction files. Agents send files such as `AGENTS.md` and `CLAUDE.md`, and anything they remember about you, with every request, so that text is part of the trace. Check for personal or client details with `traicer explore`.
 
 The redaction report records only detector categories and replacement counts. Detection is necessarily incomplete, so route only work you are willing to inspect and use `traicer explore` before committing any dataset.
 
@@ -183,7 +188,9 @@ As of 18 July 2026, the repository documents this acceptance evidence:
 | --- | --- |
 | Claude Code 2.1.212 on macOS through Anthropic Messages | Manual end-to-end acceptance |
 | OpenAI Responses and Chat Completions | Unit and synthetic gateway evidence |
-| Codex and OpenCode scoped launchers | Unit and synthetic launcher evidence |
+| Codex CLI 0.180.0 on macOS, signed in with ChatGPT | One manual end-to-end session with a tool call, 28 December 2026 |
+| Codex with an OpenAI API key | Unit and synthetic evidence; a local stand-in for the OpenAI API |
+| OpenCode scoped launcher | Unit and synthetic launcher evidence |
 | macOS desktop | Apple Silicon and Intel DMGs are published; not notarised or production-signed |
 | Windows desktop | EXE/MSI installers are published; not production-signed |
 | Debian/Ubuntu desktop | DEB package is published; clean-machine coverage remains a release gate |

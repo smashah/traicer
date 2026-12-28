@@ -5,15 +5,17 @@ import { stream, streamSSE } from "hono/streaming";
 
 import { PauseRequestV1 } from "@traice/api-contract";
 import { constantTimeEqual } from "@traice/crypto";
-import type { CanonicalTrace } from "@traice/domain";
+import { DETECTOR_VERSION, type CanonicalTrace } from "@traice/domain";
 import type { CaptureControlShape } from "@traice/effect-runtime";
 import type { ExchangeLabels, SessionLabels } from "@traice/session-labels";
 import type { TraceReadProgress } from "@traice/trace-reader";
 
+import type { CallSummary } from "./call-tally";
 import type { CaptureRouteInput } from "./capture-routes";
 
 export interface ControlDependencies {
   readonly abortMultipart?: (ciphertextHash: string) => Promise<boolean>;
+  readonly calls?: () => CallSummary;
   readonly control: CaptureControlShape;
   readonly controlToken: string;
   readonly databaseReady: () => boolean;
@@ -37,7 +39,10 @@ export interface ControlDependencies {
   readonly proposeAgreement?: (requestId: string) => Promise<unknown>;
   readonly prepareDelivery?: (requestId: string) => Promise<unknown>;
   readonly protocolVersion?: 1 | 2;
-  readonly revokeCaptureRoute?: (routeId: string) => Promise<boolean>;
+  readonly revokeCaptureRoute?: (routeId: string) => Promise<{
+    readonly calls?: CallSummary;
+    readonly revoked: boolean;
+  }>;
   readonly queueCounts?: () => { readonly committed: number; readonly pending: number };
   readonly storageReady?: () => boolean;
   readonly readTrace?: (
@@ -78,8 +83,11 @@ export const createControlApp = (dependencies: ControlDependencies) => {
 
   app.get("/v1/health", async (context) => {
     const captureStatus = await Effect.runPromise(dependencies.control.status());
+    const calls = dependencies.calls?.();
     return context.json({
-      captureStatus,
+      ...(calls ? { calls } : {}),
+      // The last call decides: a listener that is up but not recording is not healthy.
+      captureStatus: captureStatus === "healthy" && calls?.lastProblem ? "degraded" : captureStatus,
       database: dependencies.databaseReady() ? "ready" : "error",
       gateway: dependencies.gatewayReady?.()
         ? captureStatus === "paused"
@@ -135,7 +143,7 @@ export const createControlApp = (dependencies: ControlDependencies) => {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(routeId)) {
       return context.json({ code: "INVALID_REQUEST", message: "A route UUID is required" }, 400);
     }
-    return context.json({ revoked: await dependencies.revokeCaptureRoute(routeId), success: true });
+    return context.json({ ...await dependencies.revokeCaptureRoute(routeId), success: true });
   });
 
   app.get("/v1/storage/status", (context) =>
@@ -239,7 +247,7 @@ export const createControlApp = (dependencies: ControlDependencies) => {
 
   app.get("/v1/redaction/profiles", (context) =>
     context.json({
-      detectorVersion: "builtin/1",
+      detectorVersion: DETECTOR_VERSION,
       profiles: [{ id: "strict-default", state: "active" }],
     })
   );
@@ -316,7 +324,7 @@ export const createControlApp = (dependencies: ControlDependencies) => {
       versions: {
         canonicalTrace: "traice.otel-genai.trace/1",
         database: 1,
-        detector: "builtin/1",
+        detector: DETECTOR_VERSION,
         envelope: 1,
         protocol: dependencies.protocolVersion ?? 1,
       },

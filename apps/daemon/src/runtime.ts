@@ -41,6 +41,7 @@ import {
   createOpenAiGateway,
   type GatewayFetch,
 } from "./gateway";
+import { createCallTally } from "./call-tally";
 import type { CaptureRoute } from "./capture-routes";
 
 type OperationalState = ReturnType<typeof openOperationalState>;
@@ -54,6 +55,7 @@ export interface ClassifierSettings {
 
 export interface RuntimeOverrides {
   readonly cacheDirectory?: string;
+  readonly chatGptCodexBase?: string;
   readonly classifier?: ClassifierSettings;
   readonly cacheMaxBytes?: number;
   readonly marketplaceFetch?: MarketplaceFetch;
@@ -152,6 +154,7 @@ export const createCaptureRuntime = (
     sink: { exchange: state.recordTraceLabels, session: state.recordSessionLabels },
   });
   const redactedTraces = new Map<string, CanonicalTrace>();
+  const queuedManifests = new Set<string>();
   let labelsChanged = false;
   let lastInventoryPublish = 0;
   const policy: CapturePolicyV1 = {
@@ -198,8 +201,10 @@ export const createCaptureRuntime = (
         if (stage === "storage") storageReady = false;
         state.recordFailure(traceId, stage, code);
       },
-      manifestPending: ({ clientManifestId, traceId }) =>
-        state.recordManifestPending(traceId, clientManifestId),
+      manifestPending: ({ clientManifestId, traceId }) => {
+        queuedManifests.add(traceId);
+        state.recordManifestPending(traceId, clientManifestId);
+      },
       observed: ({ capturedAt, traceId, ...context }) => state.recordObserved(traceId, capturedAt, context),
       redacted: ({ trace, traceId }) => {
         redactedTraces.set(traceId, trace);
@@ -207,16 +212,26 @@ export const createCaptureRuntime = (
     }
   );
   const scheduler = createGatewayScheduler();
+  const calls = createCallTally();
   let captureEnabled = false;
   const gateway = new Hono();
   const gatewayDependencies = (upstreamOrigin: string) => ({
     ...(legacyAdapterCapability ? { adapterCapability: legacyAdapterCapability } : {}),
     capture: async (exchange: Parameters<typeof engine.capture>[0]) => {
-      await engine.capture(exchange);
+      try {
+        await engine.capture(exchange);
+      } catch (error) {
+        // Once the trace is stored, a marketplace error only delays the manifest.
+        if (!queuedManifests.has(exchange.traceId)) throw error;
+      } finally {
+        queuedManifests.delete(exchange.traceId);
+      }
     },
+    ...(overrides.chatGptCodexBase ? { chatGptCodexBase: overrides.chatGptCodexBase } : {}),
     captureEnabled: () => captureEnabled,
     ...(legacyClient ? { client: legacyClient } : {}),
     ...(overrides.upstreamFetch ? { fetchUpstream: overrides.upstreamFetch } : {}),
+    onOutcome: calls.record,
     ...(overrides.resolveRoute ? { resolveRoute: overrides.resolveRoute } : {}),
     scheduler,
     upstreamOrigin,
@@ -469,7 +484,13 @@ export const createCaptureRuntime = (
 
   return {
     abortMultipart: objectStore.abortMultipart,
+    calls: calls.total,
     gateway,
+    // Captures finish after the client has its reply, so let them settle first.
+    finishRun: async (captureRunId: string) => {
+      await Promise.race([scheduler.drain(), new Promise((settle) => setTimeout(settle, 10_000))]);
+      return calls.takeRun(captureRunId);
+    },
     deleteTrace,
     labelsForTrace: state.labelsForTrace,
     maintainLabels,

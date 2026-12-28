@@ -173,7 +173,8 @@ export const createCaptureEngine = (
       storageCapabilityProfileId: receipt.storageCapabilityProfileId,
       storageIntegrityAssurance: receipt.integrityAssurance,
       storageKind: "s3_compatible",
-      toolCallCount: countToolCalls(trace),
+      // Each request replays the whole conversation, so count only new calls.
+      toolCallCount: countToolCalls(trace.span.attributes["gen_ai.output.messages"] ?? []),
       verificationTier: "self_attested",
       } satisfies SafeManifest;
       const signature = await signBytes(

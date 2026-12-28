@@ -1,5 +1,6 @@
 import {
   CANONICAL_TRACE_SCHEMA,
+  DETECTOR_VERSION,
   OTEL_GENAI_SEMCONV_COMMIT,
   OTEL_GENAI_PIPELINE_VERSION,
   OTEL_GENAI_SCHEMA_URL,
@@ -18,6 +19,7 @@ const encoder = new TextEncoder();
 
 const forbiddenHeaderNames = new Set([
   "authorization",
+  "chatgpt-account-id",
   "cookie",
   "openai-organization",
   "openai-project",
@@ -29,16 +31,85 @@ const forbiddenHeaderNames = new Set([
 const forbiddenKeyPattern =
   /(^|_)(api_?key|authorization|cookie|credential|password|private_?key|secret|session|token)($|_)/i;
 
-const detectors: ReadonlyArray<{
+// accessToken and secretAccessKey are as sensitive as access_token.
+const isForbiddenKey = (key: string): boolean =>
+  forbiddenKeyPattern.test(key) ||
+  forbiddenKeyPattern.test(key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replaceAll("-", "_"));
+
+// Identifiers the client adds for its provider: install, account and thread IDs,
+// and (from Codex) the repository remote. None of it is part of the conversation.
+const clientIdentifierKeys = new Set([
+  "client_metadata",
+  "prompt_cache_key",
+  "safety_identifier",
+]);
+
+interface Detector {
   readonly category: string;
   readonly pattern: RegExp;
-}> = [
+  // Keeps the text around the secret, so the trace still reads correctly.
+  readonly replace?: (match: readonly string[], marker: string) => string;
+}
+
+const around = (match: readonly string[], marker: string): string =>
+  `${match[1] ?? ""}${marker}${match[3] ?? ""}`;
+
+// A name that ends in a sensitive word, such as DB_PASSWORD, stripe_secret or apiKey.
+const sensitiveName =
+  "[A-Za-z0-9_-]{0,64}(?:api[_-]?key|access[_-]?key|private[_-]?key|secret(?:[_-]?key)?|passwd|password|passphrase|credentials?|token)";
+
+const detectors: readonly Detector[] = [
   { category: "PRIVATE_KEY", pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g },
   { category: "OPENAI_KEY", pattern: /\bsk-[A-Za-z0-9_-]{16,}\b/g },
   { category: "AWS_KEY", pattern: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g },
+  { category: "GITHUB_TOKEN", pattern: /\b(?:gh[oprsu]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g },
+  { category: "GITLAB_TOKEN", pattern: /\bglpat-[A-Za-z0-9_-]{16,}/g },
+  { category: "SLACK_TOKEN", pattern: /\b(?:xox[a-z]|xapp)-[A-Za-z0-9-]{10,}|https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+/g },
+  { category: "STRIPE_KEY", pattern: /\b(?:(?:sk|rk)_(?:live|test)|whsec)_[A-Za-z0-9]{16,}/g },
+  { category: "GOOGLE_KEY", pattern: /\bAIza[A-Za-z0-9_-]{30,}|\bya29\.[A-Za-z0-9_-]{20,}|\bGOCSPX-[A-Za-z0-9_-]{20,}/g },
+  { category: "NPM_TOKEN", pattern: /\bnpm_[A-Za-z0-9]{30,}/g },
+  { category: "PYPI_TOKEN", pattern: /\bpypi-[A-Za-z0-9_-]{30,}/g },
+  { category: "HUGGINGFACE_TOKEN", pattern: /\bhf_[A-Za-z0-9]{30,}/g },
+  { category: "SENDGRID_KEY", pattern: /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g },
   { category: "JWT", pattern: /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g },
   { category: "DATABASE_URL", pattern: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?):\/\/[^\s"']+/g },
-  { category: "EMAIL", pattern: /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi },
+  {
+    // Any other URL with a password in it: scheme://user:password@host
+    category: "URL_PASSWORD",
+    pattern: /(\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@"'<>]{0,128}:)([^\s@/"'<>]{1,256})(@)/gi,
+    replace: around,
+  },
+  {
+    category: "AUTHORIZATION",
+    pattern: /(\bBearer\s+|\bAuthorization\\*["']?\s*[:=]\s*\\*["']?(?:Basic|Token)\s+)([A-Za-z0-9._~+/-]{16,}=*)/gi,
+    replace: around,
+  },
+  {
+    // "password": "value", apiKey = 'value', including escaped JSON inside a string.
+    category: "SECRET_VALUE",
+    pattern: new RegExp(
+      `(\\b${sensitiveName}\\\\*["'\`]?\\s*[:=]\\s*\\\\*["'\`])(?!<REDACTED:)([^"'\`\\\\\\s]{4,512})(\\\\*["'\`])`,
+      "gi"
+    ),
+    replace: around,
+  },
+  {
+    // DB_PASSWORD=value as written in .env files and shells. References such as
+    // $OTHER or process.env.X, and code such as TOKEN=read(), are not secrets.
+    category: "SECRET_VALUE",
+    pattern: /(\b[A-Z0-9_]{0,64}(?:API_?KEY|ACCESS_KEY|PRIVATE_KEY|SECRET(?:_KEY)?|PASSWD|PASSWORD|PASSPHRASE|CREDENTIALS?|TOKEN)(?:_(?:PROD|PRODUCTION|DEV|TEST|STAGING|LIVE|[0-9]{1,2}))?=)(?!<REDACTED:|process\.|import\.|\$)([^\s"'`<>()[\]{}\\]{6,512})(?![(\w])/g,
+    replace: around,
+  },
+  {
+    // Home folders usually carry the seller's name. Every use gets the same
+    // marker, so two mentions of one path still match. -Users-name- is how agents
+    // write a path as a folder name.
+    category: "HOME_USER",
+    pattern: /((?<![\w.-])\/(?:Users|home)\/|\b[A-Z]:\\{1,2}Users\\{1,2}|-Users-)(?!Shared\b)([^/\\\s"'`<>:;,()-]{1,64})/g,
+    replace: (match) => `${match[1] ?? ""}<REDACTED:HOME_USER>`,
+  },
+  // The length limits keep this linear on the long encrypted strings agents send.
+  { category: "EMAIL", pattern: /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,253}\.[A-Z]{2,24}\b/gi },
 ];
 
 const increment = (counts: Record<string, number>, category: string): string => {
@@ -50,7 +121,10 @@ const increment = (counts: Record<string, number>, category: string): string => 
 const redactString = (value: string, counts: Record<string, number>): string => {
   let redacted = value;
   for (const detector of detectors) {
-    redacted = redacted.replace(detector.pattern, () => increment(counts, detector.category));
+    redacted = redacted.replace(detector.pattern, (...match: string[]) => {
+      const marker = increment(counts, detector.category);
+      return detector.replace?.(match, marker) ?? marker;
+    });
   }
   return redacted;
 };
@@ -88,9 +162,9 @@ const redactUnknown = (
     seen.add(value);
     const result: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
-      result[key] = forbiddenKeyPattern.test(key)
-        ? increment(counts, "SECRET_FIELD")
-        : redactUnknown(item, counts, seen);
+      if (isForbiddenKey(key)) result[key] = increment(counts, "SECRET_FIELD");
+      else if (clientIdentifierKeys.has(key)) result[key] = increment(counts, "CLIENT_IDENTIFIER");
+      else result[key] = redactUnknown(item, counts, seen);
     }
     seen.delete(value);
     return result;
@@ -104,7 +178,7 @@ export const stripTransportSecrets = (
   const safe: Record<string, string> = {};
   for (const [name, value] of Object.entries(headers)) {
     const normalized = name.toLowerCase();
-    if (!forbiddenHeaderNames.has(normalized) && !forbiddenKeyPattern.test(normalized)) {
+    if (!forbiddenHeaderNames.has(normalized) && !isForbiddenKey(normalized)) {
       safe[normalized] = value;
     }
   }
@@ -199,13 +273,41 @@ const messageParts = (value: unknown): readonly GenAiMessagePart[] => {
   return [];
 };
 
+// OpenAI Responses keeps tool activity as separate items with no role. Without
+// this mapping a call would be read as something the user typed.
+const responsesToolItem = (
+  item: Readonly<Record<string, unknown>>
+): GenAiInputMessage | undefined => {
+  const type = stringFrom(item.type);
+  const id = stringFrom(item.call_id) ?? stringFrom(item.id);
+  if (type === undefined || id === undefined) return undefined;
+  if (type.endsWith("_call_output")) {
+    const response = item.output ?? item.content;
+    return response === undefined ? undefined : {
+      parts: [{ id, response: structuredFrom(response), type: "tool_call_response" }],
+      role: "tool",
+    };
+  }
+  if (!type.endsWith("_call")) return undefined;
+  const name = stringFrom(item.name) ?? type.slice(0, -"_call".length);
+  const argumentsValue = item.arguments ?? item.input ?? item.action ?? {};
+  return {
+    parts: [{ arguments: structuredFrom(argumentsValue), id, name, type: "tool_call" }],
+    role: "assistant",
+  };
+};
+
 const inputMessage = (
   value: unknown,
   fallbackRole: GenAiInputMessage["role"] = "user"
 ): GenAiInputMessage | undefined => {
   if (typeof value === "string") return { parts: messageParts(value), role: fallbackRole };
   const record = recordFrom(value);
-  const explicitRole = stringFrom(record.role);
+  const toolItem = responsesToolItem(record);
+  if (toolItem !== undefined) return toolItem;
+  // Codex lists its tools in an input item; toolDefinitions reads them.
+  if (record.type === "additional_tools") return undefined;
+  const explicitRole = record.role === "developer" ? "system" : stringFrom(record.role);
   const role = explicitRole === "assistant" || explicitRole === "system" || explicitRole === "tool" || explicitRole === "user"
     ? explicitRole
     : fallbackRole;
@@ -217,7 +319,7 @@ const inputMessage = (
       type: "tool_call_response" as const,
     }]),
     ...(Array.isArray(record.tool_calls) ? record.tool_calls.flatMap(messageParts) : []),
-    ...(["function_call", "function_call_output", "tool_use", "tool_result"].includes(String(record.type))
+    ...(["tool_use", "tool_result"].includes(String(record.type))
       ? messageParts(record)
       : []),
   ];
@@ -245,30 +347,52 @@ const systemInstructions = (
   request: Readonly<Record<string, unknown>>
 ): readonly GenAiMessagePart[] => messageParts(request.instructions ?? request.system);
 
+const toolsFrom = (value: unknown): readonly GenAiToolDefinition[] => {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const tool = recordFrom(entry);
+    // A namespace groups other tools; only the tools inside it can be called.
+    if (Array.isArray(tool.tools)) return toolsFrom(tool.tools);
+    const functionTool = recordFrom(tool.function);
+    const type = stringFrom(tool.type) ?? "function";
+    const name = stringFrom(functionTool.name) ?? stringFrom(tool.name);
+    if (name === undefined) return [];
+    const description = stringFrom(functionTool.description) ?? stringFrom(tool.description);
+    const parameters = functionTool.parameters ?? tool.parameters ?? tool.input_schema ?? tool.format;
+    return [{
+      ...(description === undefined ? {} : { description }),
+      name,
+      ...(parameters === undefined ? {} : { parameters }),
+      type,
+    }];
+  });
+};
+
 const toolDefinitions = (
   request: Readonly<Record<string, unknown>>
-): readonly GenAiToolDefinition[] => !Array.isArray(request.tools) ? [] : request.tools.flatMap((value) => {
-  const tool = recordFrom(value);
-  const functionTool = recordFrom(tool.function);
-  const name = stringFrom(functionTool.name) ?? stringFrom(tool.name);
-  const type = stringFrom(tool.type) ?? "function";
-  if (name === undefined) return [];
-  const description = stringFrom(functionTool.description) ?? stringFrom(tool.description);
-  const parameters = functionTool.parameters ?? tool.parameters ?? tool.input_schema;
-  return [{
-    ...(description === undefined ? {} : { description }),
-    name,
-    ...(parameters === undefined ? {} : { parameters }),
-    type,
-  }];
-});
+): readonly GenAiToolDefinition[] => [
+  ...toolsFrom(request.tools),
+  ...(Array.isArray(request.input) ? request.input : []).flatMap((item) => {
+    const record = recordFrom(item);
+    return record.type === "additional_tools" ? toolsFrom(record.tools) : [];
+  }),
+];
 
 const responseRecord = (value: unknown): Readonly<Record<string, unknown>> => {
   const record = recordFrom(value);
   if (!Array.isArray(record.events)) return record;
   for (const event of [...record.events].reverse()) {
     const nested = recordFrom(recordFrom(event).response);
-    if (Object.keys(nested).length > 0) return nested;
+    if (Object.keys(nested).length > 0) {
+      if (Array.isArray(nested.output) && nested.output.length > 0) return nested;
+      // The ChatGPT backend finishes with an empty output list, so rebuild it
+      // from the items it streamed.
+      const items = record.events
+        .map(recordFrom)
+        .filter((streamed) => streamed.type === "response.output_item.done")
+        .map((streamed) => streamed.item);
+      return items.length > 0 ? { ...nested, output: items } : nested;
+    }
   }
   return record;
 };
@@ -346,7 +470,7 @@ export const redactExchange = (
   const responseValue = responseRecord(response);
   const model = stringFrom(requestRecord.model) ?? redactString(observed.model, replacementCounts);
   const report: RedactionReport = {
-    detectorVersion: "builtin/1",
+    detectorVersion: DETECTOR_VERSION,
     profile: policy.redactionProfile,
     replacements: replacementCounts,
   };

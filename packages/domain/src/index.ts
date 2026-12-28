@@ -6,6 +6,11 @@ export const OTEL_GENAI_SEMCONV_COMMIT = "b694ec35855d8eccfacd5b09e4b72a808b3630
 export const OTEL_GENAI_SCHEMA_URL = "https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev" as const;
 export const OTEL_GENAI_PIPELINE_VERSION = "otel-genai/1" as const;
 
+// builtin/1 traces stay readable; new captures are written with DETECTOR_VERSION.
+export const DETECTOR_VERSIONS = ["builtin/1", "builtin/2"] as const;
+export type DetectorVersion = (typeof DETECTOR_VERSIONS)[number];
+export const DETECTOR_VERSION = "builtin/2" as const satisfies DetectorVersion;
+
 export type CaptureStatus = "healthy" | "paused" | "degraded" | "error";
 
 export type CaptureProvider = "anthropic" | "openai";
@@ -84,7 +89,7 @@ export interface ObservedProviderExchange {
 }
 
 export interface RedactionReport {
-  readonly detectorVersion: "builtin/1";
+  readonly detectorVersion: DetectorVersion;
   readonly profile: string;
   readonly replacements: Readonly<Record<string, number>>;
 }
@@ -172,7 +177,7 @@ export const CanonicalTraceSchema = Schema.Struct({
       statusCode: NonNegativeInteger,
     }),
     redaction: Schema.Struct({
-      detectorVersion: Schema.Literal("builtin/1"),
+      detectorVersion: Schema.Literal(...DETECTOR_VERSIONS),
       profile: Schema.String.pipe(Schema.minLength(1)),
       replacements: Schema.Record({ key: Schema.String, value: NonNegativeInteger }),
     }),

@@ -7,6 +7,25 @@ import { createControlApp } from "../src/app";
 const token = "test-control-capability-000000000000";
 
 describe("private control API", () => {
+  test("reports degraded capture while the last call was not recorded", async () => {
+    const calls = {
+      failed: 0,
+      lastProblem: { at: "2026-12-28T12:00:00.000Z", kind: "provider_rejected" as const, status: 401 },
+      providerRejected: 1,
+      recorded: 0,
+    };
+    const app = createControlApp({
+      calls: () => calls,
+      control: makeCaptureControl(),
+      controlToken: token,
+      databaseReady: () => true,
+    });
+    const response = await app.request("http://127.0.0.1/v1/health", {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(await response.json()).toMatchObject({ calls, captureStatus: "degraded" });
+  });
+
   test("rejects requests without the sidecar capability", async () => {
     const app = createControlApp({ control: makeCaptureControl(), controlToken: token, databaseReady: () => true });
     const response = await app.request("http://127.0.0.1/v1/health");
@@ -41,7 +60,7 @@ describe("private control API", () => {
       },
       revokeCaptureRoute: async (routeId) => {
         revoked.push(routeId);
-        return true;
+        return { calls: { failed: 0, providerRejected: 0, recorded: 2 }, revoked: true };
       },
     });
     const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
@@ -71,7 +90,11 @@ describe("private control API", () => {
       "http://127.0.0.1/v1/capture-routes/11111111-1111-4111-8111-111111111111",
       { headers, method: "DELETE" }
     );
-    expect(await revoke.json()).toEqual({ revoked: true, success: true });
+    expect(await revoke.json()).toEqual({
+      calls: { failed: 0, providerRejected: 0, recorded: 2 },
+      revoked: true,
+      success: true,
+    });
     expect(revoked).toEqual(["11111111-1111-4111-8111-111111111111"]);
   });
 

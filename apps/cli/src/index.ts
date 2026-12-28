@@ -47,7 +47,9 @@ import {
   createServiceClient,
   formatInstructions,
   formatProviderUrls,
+  formatRunReceipt,
   formatServiceStatus,
+  parseCallSummary,
 } from "./service-commands";
 
 const args = process.argv.slice(2);
@@ -658,6 +660,10 @@ const runResolved = async () => {
     }).catch(() => undefined);
     if (!revoked?.ok) {
       console.error("Traicer couldn't revoke the capture route; stop the daemon to invalidate it immediately");
+    } else {
+      const body = await revoked.json().catch(() => ({})) as { readonly calls?: unknown };
+      const calls = parseCallSummary(body.calls);
+      if (calls) console.error(formatRunReceipt(calls));
     }
   }
 };

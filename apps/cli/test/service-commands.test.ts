@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   createServiceClient,
   formatInstructions,
+  formatRunReceipt,
   formatServiceStatus,
 } from "../src/service-commands";
 
@@ -83,5 +84,21 @@ describe("CLI daemon discovery commands", () => {
     expect(output).toContain("traicer run -- codex");
     expect(output).toContain("traicer run -- opencode");
     expect(output).toContain("traicer urls --reveal");
+  });
+});
+
+describe("run receipt", () => {
+  test("says plainly what was and was not recorded", () => {
+    expect(formatRunReceipt({ failed: 0, providerRejected: 0, recorded: 1 }))
+      .toBe("Traicer recorded 1 call from this session.");
+    expect(formatRunReceipt({ failed: 1, providerRejected: 0, recorded: 2 }))
+      .toBe("Traicer recorded 2 calls from this session; 1 not recorded.");
+    expect(formatRunReceipt({ failed: 0, providerRejected: 0, recorded: 0 })).toContain("recorded nothing");
+    expect(formatRunReceipt({
+      failed: 0,
+      lastProblem: { at: "2026-12-28T12:00:00.000Z", kind: "provider_rejected", status: 401 },
+      providerRejected: 1,
+      recorded: 0,
+    })).toContain("HTTP 401");
   });
 });

@@ -28,7 +28,10 @@ The fixed gateway accepts the configured Anthropic and OpenAI capture paths plus
 
 Check that capture is not paused, the request used a supported capture path, and the provider response was successful. Forward-only routes and failed provider responses do not become traces.
 
-Trace persistence runs after the provider response is copied. A local failure can leave the provider request successful while producing no object or manifest; inspect the bounded Traicer status rather than retrying with sensitive prompts.
+`traicer run` ends by saying how many calls it recorded, and `traicer status` shows the same counts since the service started. While the latest call was not recorded, status reads `Capture: degraded` and `Last problem` gives the reason:
+
+- **The provider refused the call (HTTP 401 or 403).** The coding agent isn't signed in, or its key lacks access. Run the agent without Traicer to check.
+- **The provider replied, but Traicer couldn't save the call.** Storage is unavailable, or the reply couldn't be read. An interrupted or unreadable reply is never saved as a partial trace.
 
 ## The explicit proxy returns 407
 

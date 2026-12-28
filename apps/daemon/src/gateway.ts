@@ -1,6 +1,7 @@
 import { sanitizeTransportHeaders } from "@traice/capture-core";
 import type { CaptureProvider, ObservedProviderExchange } from "@traice/domain";
 import { Hono } from "hono";
+import { brotliDecompressSync, gunzipSync, zstdDecompressSync } from "node:zlib";
 
 import type { CaptureRoute } from "./capture-routes";
 
@@ -35,6 +36,41 @@ const decodedResponseHeaders = (headers: Headers): Headers => {
   result.delete("content-encoding");
   result.delete("content-length");
   return result;
+};
+
+// Codex signs in with ChatGPT by default. Those tokens are only valid for the
+// ChatGPT backend, which mounts the Responses API without the /v1 prefix.
+const CHATGPT_CODEX_BASE = "https://chatgpt.com/backend-api/codex";
+const CHATGPT_ACCOUNT_HEADER = "chatgpt-account-id";
+const MAX_DECODED_REQUEST_BYTES = 64 * 1024 * 1024;
+
+const decodeRequestBody = (bytes: Uint8Array<ArrayBuffer>, encoding: string | null): string => {
+  const options = { maxOutputLength: MAX_DECODED_REQUEST_BYTES };
+  const decoded = (() => {
+    switch (encoding?.trim().toLowerCase() ?? "identity") {
+      case "":
+      case "identity":
+        return bytes;
+      case "zstd":
+        return zstdDecompressSync(bytes, options);
+      case "gzip":
+        return gunzipSync(bytes, options);
+      case "br":
+        return brotliDecompressSync(bytes, options);
+      default:
+        throw new Error("Unsupported provider request encoding");
+    }
+  })();
+  return new TextDecoder("utf-8", { fatal: true }).decode(decoded);
+};
+
+const assertParsed = (body: unknown): unknown => {
+  const record = recordFromObject(body);
+  const events = Array.isArray(record.events) ? record.events : [];
+  if (record.unparsed === true || events.some((event) => recordFromObject(event).unparsed === true)) {
+    throw new Error("Provider exchange could not be parsed");
+  }
+  return body;
 };
 
 const parseBody = (text: string): unknown => {
@@ -106,12 +142,19 @@ export const createGatewayScheduler = (): GatewayScheduler => {
   };
 };
 
+export type CallOutcome =
+  | { readonly kind: "failed" }
+  | { readonly kind: "recorded" }
+  | { readonly kind: "provider_rejected"; readonly status: number };
+
 export interface GatewayDependencies {
   readonly adapterCapability?: string;
   readonly capture: (exchange: ObservedProviderExchange) => Promise<void>;
   readonly captureEnabled: () => boolean;
+  readonly chatGptCodexBase?: string;
   readonly client?: string;
   readonly fetchUpstream?: GatewayFetch;
+  readonly onOutcome?: (outcome: CallOutcome, captureRunId?: string) => void;
   readonly resolveRoute?: (routeToken: string) => Promise<CaptureRoute | undefined>;
   readonly scheduler: GatewayScheduler;
   readonly upstreamOrigin: string;
@@ -151,7 +194,15 @@ const createProviderGateway = (
     if (route && !route.providers.includes(config.provider)) {
       return context.json({ code: "PROVIDER_NOT_AUTHORIZED" }, 403);
     }
+    const search = new URL(context.req.url).search;
     const providerPath = context.req.path.replace(`/${config.prefix}/${capability}`, "");
+    if (
+      config.capturedPaths.has(providerPath) &&
+      context.req.header("upgrade")?.toLowerCase() === "websocket"
+    ) {
+      // 426 is Codex's signal to use HTTPS for the session instead of retrying.
+      return context.json({ code: "WEBSOCKET_NOT_SUPPORTED" }, 426);
+    }
     const isModelLookup = providerPath.startsWith("/v1/models/");
     const captureEligible = config.capturedPaths.has(providerPath) && context.req.method === "POST";
     const forwardOnly =
@@ -162,29 +213,50 @@ const createProviderGateway = (
       return context.json({ code: "UNSUPPORTED_PROVIDER_ROUTE" }, 404);
     }
 
-    const requestBody = context.req.method === "GET" ? "" : await context.req.raw.text();
-    const target = new URL(providerPath, upstream);
+    // Forward the exact bytes: clients may compress the body, and decoding it as
+    // text would corrupt what the provider receives.
+    const requestBytes = context.req.method === "GET"
+      ? new Uint8Array()
+      : new Uint8Array(await context.req.raw.arrayBuffer());
+    const usesChatGptLogin = config.provider === "openai" &&
+      context.req.header(CHATGPT_ACCOUNT_HEADER) !== undefined;
+    const target = usesChatGptLogin
+      ? new URL(`${dependencies.chatGptCodexBase ?? CHATGPT_CODEX_BASE}${providerPath.slice("/v1".length)}`)
+      : new URL(providerPath, upstream);
+    target.search = search;
     const upstreamResponse = await send(target, {
-      ...(requestBody.length > 0 ? { body: requestBody } : {}),
+      ...(requestBytes.byteLength > 0 ? { body: requestBytes } : {}),
       headers: safeHeaders(context.req.raw.headers),
       method: context.req.method,
       redirect: "manual",
     });
 
-    if (captureEligible && dependencies.captureEnabled()) {
+    if (captureEligible && dependencies.captureEnabled() && !upstreamResponse.ok) {
+      dependencies.onOutcome?.(
+        { kind: "provider_rejected", status: upstreamResponse.status },
+        route?.captureRunId
+      );
+    } else if (captureEligible && dependencies.captureEnabled()) {
       const responseCopy = upstreamResponse.clone();
       const safeRequestHeaders = sanitizeTransportHeaders(
         Object.fromEntries(context.req.raw.headers.entries())
       );
-      const requestPayload = parseBody(requestBody);
-      const requestRecord = recordFromObject(requestPayload);
-      const model = typeof requestRecord.model === "string" ? requestRecord.model : "unknown";
+      const requestEncoding = context.req.header("content-encoding") ?? null;
       dependencies.scheduler.schedule(
         (async () => {
-          const responsePayload = parseBody(await responseCopy.text());
+          const responsePayload = assertParsed(parseBody(await responseCopy.text()));
+          const requestPayload = assertParsed(
+            parseBody(decodeRequestBody(requestBytes, requestEncoding))
+          );
+          const requestRecord = recordFromObject(requestPayload);
+          const model = typeof requestRecord.model === "string" ? requestRecord.model : "unknown";
           const usage = usageFrom(responsePayload);
-          const completionDetails = recordFromObject(usage.completion_tokens_details);
-          const promptDetails = recordFromObject(usage.prompt_tokens_details);
+          const completionDetails = recordFromObject(
+            usage.output_tokens_details ?? usage.completion_tokens_details
+          );
+          const promptDetails = recordFromObject(
+            usage.input_tokens_details ?? usage.prompt_tokens_details
+          );
           const cacheCreationInputTokens = optionalNumberFrom(usage.cache_creation_input_tokens);
           const cacheReadInputTokens = optionalNumberFrom(
             usage.cache_read_input_tokens ?? promptDetails.cached_tokens
@@ -217,7 +289,8 @@ const createProviderGateway = (
               ...(reasoningOutputTokens === undefined ? {} : { reasoningOutputTokens }),
             },
           });
-        })().catch(() => undefined)
+          dependencies.onOutcome?.({ kind: "recorded" }, route?.captureRunId);
+        })().catch(() => dependencies.onOutcome?.({ kind: "failed" }, route?.captureRunId))
       );
     }
 
@@ -236,7 +309,15 @@ export const createOpenAiGateway = (dependencies: GatewayDependencies) =>
     adapterForPath: (path) =>
       path === "/v1/responses" ? "openai-responses/1" : "openai-chat-completions/1",
     capturedPaths: new Set(["/v1/chat/completions", "/v1/responses"]),
-    forwardOnlyPaths: new Set(["/v1/embeddings", "/v1/models"]),
+    forwardOnlyPaths: new Set([
+      "/v1/alpha/search",
+      "/v1/embeddings",
+      "/v1/images/edits",
+      "/v1/images/generations",
+      "/v1/memories/trace_summarize",
+      "/v1/models",
+      "/v1/responses/compact",
+    ]),
     prefix: "openai",
     provider: "openai",
   });
