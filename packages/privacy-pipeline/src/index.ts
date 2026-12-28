@@ -15,6 +15,8 @@ import {
   type RedactionReport,
 } from "@traice/domain";
 
+import { splitAgentInstructions } from "./agent-instructions";
+
 const encoder = new TextEncoder();
 
 const forbiddenHeaderNames = new Set([
@@ -444,7 +446,11 @@ const openAiApiType = (adapter: string): "chat_completions" | "responses" | unde
 export const redactExchange = (
   observed: ObservedProviderExchange,
   policy: CapturePolicyV1
-): { readonly report: RedactionReport; readonly trace: CanonicalTrace } => {
+): {
+  readonly agentInstructions: readonly string[];
+  readonly report: RedactionReport;
+  readonly trace: CanonicalTrace;
+} => {
   if (policy.pipelineVersion !== OTEL_GENAI_PIPELINE_VERSION) {
     throw new Error(`Capture policy has unsupported pipeline marker: ${policy.pipelineVersion}`);
   }
@@ -458,7 +464,10 @@ export const redactExchange = (
   }
 
   const replacementCounts: Record<string, number> = {};
-  const request = redactUnknown(observed.requestBody, replacementCounts, new WeakSet());
+  // Redact first, so secrets inside instruction files are gone from both halves.
+  const { instructions: agentInstructions, request } = splitAgentInstructions(
+    redactUnknown(observed.requestBody, replacementCounts, new WeakSet())
+  );
   const response = redactUnknown(observed.responseBody, replacementCounts, new WeakSet());
   const hasCaptureRun = observed.captureRunId !== undefined;
   const hasProjectScope = observed.projectScopeId !== undefined;
@@ -530,6 +539,7 @@ export const redactExchange = (
     }),
   };
   return {
+    agentInstructions,
     report,
     trace: {
       schema: CANONICAL_TRACE_SCHEMA,

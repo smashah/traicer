@@ -12,9 +12,12 @@ import {
   type CloudflareAccountId,
 } from "./cloudflare";
 import {
+  agentInstructionsSetting,
   createBootstrap,
   daemonEnvironment,
+  parseAgentInstructionsSetting,
   readTraicerConfig,
+  saveAgentInstructionsSetting,
   requiredSecret,
   type StorageProvider,
   type TraicerConfig,
@@ -668,8 +671,25 @@ const runResolved = async () => {
   }
 };
 
+const privacy = async () => {
+  const directory = resolve(flag("--directory") ?? defaultDirectory);
+  const requested = flag("--agent-instructions");
+  if (requested === undefined) {
+    if (args.includes("--agent-instructions")) throw new Error("Pass on-request or never");
+    console.log(`Agent instructions: ${agentInstructionsSetting(await readTraicerConfig(directory))}`);
+    return;
+  }
+  const setting = parseAgentInstructionsSetting(requested);
+  await saveAgentInstructionsSetting(directory, setting);
+  console.log(setting === "never"
+    ? "Agent instructions: never. New recordings leave them out and Traicer doesn't keep them."
+    : "Agent instructions: on-request. New recordings leave them out. Traicer keeps them in your storage for a buyer you agree to share them with.");
+  console.log("Restart Traicer for this to take effect. Earlier recordings don't change.");
+};
+
 try {
   if (command === "init") await initialize();
+  else if (command === "privacy") await privacy();
   else if (command === "reset") await reset();
   else if (command === "project") await withResolvedSecrets("__project");
   else if (command === "run") await withResolvedSecrets("__run");
@@ -696,7 +716,7 @@ try {
   else if (command === "--version" || command === "-v") console.log(packageJson.version);
   else if (!command || command === "--help" || command === "-h") {
     help();
-    console.log("Owner trace access:\n  traicer traces list [--provider <name>] [--client <name>] [--state <state>] [--since <time>] [--limit <count>] [--offset <count>] [--json]\n  traicer traces show <trace-id|object-key|ciphertext-hash> [--json] [--stdout]\n  traicer traces export <selector...> --output <path> [--format json|jsonl|markdown] [--force]\n\nProject capture:\n  traicer project link|status|unlink [--scope-id <uuid>]\n  traicer run [--directory <path>] -- claude|codex|opencode [args]");
+    console.log("Owner trace access:\n  traicer traces list [--provider <name>] [--client <name>] [--state <state>] [--since <time>] [--limit <count>] [--offset <count>] [--json]\n  traicer traces show <trace-id|object-key|ciphertext-hash> [--json] [--stdout]\n  traicer traces export <selector...> --output <path> [--format json|jsonl|markdown] [--force]\n\nProject capture:\n  traicer project link|status|unlink [--scope-id <uuid>]\n  traicer run [--directory <path>] -- claude|codex|opencode [args]\n\nPrivacy:\n  traicer privacy [--agent-instructions on-request|never]");
   }
   else throw new Error(`Unknown command: ${command}`);
 } catch (error) {

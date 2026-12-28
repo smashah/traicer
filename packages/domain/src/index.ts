@@ -11,6 +11,20 @@ export const DETECTOR_VERSIONS = ["builtin/1", "builtin/2"] as const;
 export type DetectorVersion = (typeof DETECTOR_VERSIONS)[number];
 export const DETECTOR_VERSION = "builtin/2" as const satisfies DetectorVersion;
 
+// What happens to the user's own instruction files, memories and skill lists.
+// They are always cut out of the trace. "on-request" keeps them beside it, for a
+// buyer whose signed agreement includes them; "never" discards them.
+export const AGENT_INSTRUCTIONS_SETTINGS = ["on-request", "never"] as const;
+export type AgentInstructionsSetting = (typeof AGENT_INSTRUCTIONS_SETTINGS)[number];
+export const AGENT_INSTRUCTIONS_SCHEMA = "traice.agent-instructions/1" as const;
+
+export interface WithheldAgentInstructions {
+  // Set only when the text was kept: the hashes of its canonical and encrypted forms.
+  readonly canonicalHash?: string;
+  readonly ciphertextHash?: string;
+  readonly count: number;
+}
+
 export type CaptureStatus = "healthy" | "paused" | "degraded" | "error";
 
 export type CaptureProvider = "anthropic" | "openai";
@@ -182,6 +196,13 @@ export const CanonicalTraceSchema = Schema.Struct({
       replacements: Schema.Record({ key: Schema.String, value: NonNegativeInteger }),
     }),
     traceId: Schema.String.pipe(Schema.minLength(1)),
+    withheld: Schema.optional(Schema.Struct({
+      agentInstructions: Schema.Struct({
+        canonicalHash: Schema.optional(Schema.String),
+        ciphertextHash: Schema.optional(Schema.String),
+        count: NonNegativeInteger,
+      }),
+    })),
   }),
 });
 
@@ -252,6 +273,7 @@ export interface CanonicalTrace {
     readonly providerResponse: { readonly body: unknown; readonly statusCode: number };
     readonly redaction: RedactionReport;
     readonly traceId: string;
+    readonly withheld?: { readonly agentInstructions: WithheldAgentInstructions };
   };
 }
 

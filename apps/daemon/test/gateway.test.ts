@@ -313,4 +313,28 @@ describe("Codex signed in with ChatGPT", () => {
     expect(unreadable.captures).toHaveLength(0);
     expect(unreadable.outcomes).toEqual([{ kind: "failed" }]);
   });
+
+  test("forwards Codex's own memory calls without recording them", async () => {
+    const prompt = "## Memory Writing Agent: Phase 2 (Consolidation)\n\nnotes from another project";
+    const send = async (body: unknown, headers: Record<string, string> = {}) => {
+      const { app, captures, forwarded, outcomes, scheduler } = setup(() => new Response("{}"));
+      await app.request(`${base}/responses`, {
+        body: JSON.stringify(body),
+        headers: { ...login, ...headers },
+        method: "POST",
+      });
+      await scheduler.drain();
+      return { forwarded: forwarded.length, outcomes: outcomes.length, recorded: captures.length };
+    };
+    const skipped = { forwarded: 1, outcomes: 0, recorded: 0 };
+    const message = { content: [{ text: prompt, type: "input_text" }], role: "user", type: "message" };
+    expect(await send({ input: "hi", model: "gpt-test" }, { "x-openai-memgen-request": "true" })).toEqual(skipped);
+    expect(await send({ input: [message], model: "gpt-test" })).toEqual(skipped);
+    expect(await send({ input: "hi", instructions: prompt, model: "gpt-test" })).toEqual(skipped);
+    // A session that merely reads that prompt from a file is still the user's work.
+    expect(await send({
+      input: [{ call_id: "c1", output: prompt, type: "function_call_output" }],
+      model: "gpt-test",
+    })).toEqual({ forwarded: 1, outcomes: 1, recorded: 1 });
+  });
 });

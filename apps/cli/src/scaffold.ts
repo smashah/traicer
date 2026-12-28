@@ -216,6 +216,7 @@ export const createScaffold = async (
       signingPublicKey: signingKeys.publicKey,
     },
     marketplace: { apiBaseUrl: options.marketplaceApiBaseUrl },
+    privacy: { agentInstructions: "on-request" },
     schema: "traicer.config/2",
     storage: {
       ...storage,

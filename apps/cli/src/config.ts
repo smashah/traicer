@@ -1,7 +1,8 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type { BootstrapV2 } from "@traice/api-contract";
+import { AGENT_INSTRUCTIONS_SETTINGS, type AgentInstructionsSetting } from "@traice/domain";
 
 export type Provider = "anthropic" | "openai";
 export type StorageProvider = "aws-s3" | "cloudflare-r2" | "existing-s3";
@@ -23,6 +24,7 @@ export interface TraicerConfig {
   readonly marketplace: {
     readonly apiBaseUrl: string;
   };
+  readonly privacy?: { readonly agentInstructions?: AgentInstructionsSetting };
   readonly schema: "traicer.config/2";
   readonly storage: {
     readonly addressingStyle: "path" | "virtual_hosted";
@@ -79,8 +81,35 @@ export const readTraicerConfig = async (directory: string): Promise<TraicerConfi
   throw new Error("Unsupported Traicer config schema");
 };
 
+export const parseAgentInstructionsSetting = (value: unknown): AgentInstructionsSetting => {
+  const setting = AGENT_INSTRUCTIONS_SETTINGS.find((candidate) => candidate === value);
+  if (!setting) {
+    throw new Error(`Agent instructions must be one of: ${AGENT_INSTRUCTIONS_SETTINGS.join(", ")}`);
+  }
+  return setting;
+};
+
+export const agentInstructionsSetting = (config: TraicerConfig): AgentInstructionsSetting =>
+  parseAgentInstructionsSetting(config.privacy?.agentInstructions ?? "on-request");
+
+export const saveAgentInstructionsSetting = async (
+  directory: string,
+  agentInstructions: AgentInstructionsSetting
+): Promise<void> => {
+  const path = resolve(directory, "traicer.config.json");
+  const config = JSON.parse(await readFile(path, "utf8")) as TraicerConfig;
+  if (config.schema !== "traicer.config/2") {
+    throw new Error("This configuration is from an older Traicer; run `traicer init` in a new directory");
+  }
+  const next = { ...config, privacy: { ...config.privacy, agentInstructions } };
+  const temporary = `${path}.${crypto.randomUUID()}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(next, null, 2)}\n`, { flag: "wx" });
+  await rename(temporary, path);
+};
+
 export const createBootstrap = (config: TraicerConfig): BootstrapV2 => ({
   capture: {
+    agentInstructions: agentInstructionsSetting(config),
     adapters: config.capture.adapters.map((adapter) => ({ ...adapter, allowedPaths: [...adapter.allowedPaths] })),
     bucketAlias: config.storage.bucketAlias,
     deviceId: config.device.id,

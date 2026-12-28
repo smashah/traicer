@@ -135,6 +135,8 @@ Run `traicer project link` inside a Git repository with an `origin` remote. Trai
 
 ## `traicer run`
 
+`traicer privacy [--agent-instructions on-request|never]` shows or changes what happens to your instruction files, saved notes and skill list. See [the README](../README.md#your-agent-instructions-stay-out-of-the-trace). Restart Traicer after changing it.
+
 `traicer run` generates scoped launch settings for `claude`, `codex`, and `opencode`. Per-harness status is listed in the [acceptance evidence](../README.md#compatibility-and-preview-limits). The CLI attempts to revoke the route when the child exits. If revocation fails, it warns; the route remains valid for up to 12 hours or until the daemon stops. The route token is neither printed nor stored in the runtime descriptor.
 
 ## Generated directory

@@ -44,6 +44,7 @@ export const CaptureAdapterV2 = Schema.Struct({
 });
 
 export const CaptureBootstrapV2 = Schema.Struct({
+  agentInstructions: Schema.optional(Schema.Literal("on-request", "never")),
   adapters: Schema.Array(CaptureAdapterV2).pipe(Schema.minItems(1)),
   bucketAlias: Schema.String.pipe(Schema.minLength(1)),
   deviceId: Schema.String.pipe(Schema.minLength(1)),

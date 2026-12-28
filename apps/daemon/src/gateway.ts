@@ -64,6 +64,28 @@ const decodeRequestBody = (bytes: Uint8Array<ArrayBuffer>, encoding: string | nu
   return new TextDecoder("utf-8", { fatal: true }).decode(decoded);
 };
 
+// Codex summarises past sessions, from any project, with calls of its own. They
+// are not part of the user's session, so they are forwarded and never recorded.
+const CODEX_MEMORY_HEADER = "x-openai-memgen-request";
+const codexMemoryPrompt = /^\s*## Memory Writing Agent: Phase \d/;
+
+const isCodexMemoryWork = (headers: Headers, request: unknown): boolean => {
+  if (headers.has(CODEX_MEMORY_HEADER)) return true;
+  const mentions = (value: unknown): boolean => {
+    if (typeof value === "string") return codexMemoryPrompt.test(value);
+    if (Array.isArray(value)) return value.some(mentions);
+    if (!value || typeof value !== "object") return false;
+    const record = recordFromObject(value);
+    return mentions(record.text) || mentions(record.content);
+  };
+  const { input, instructions } = recordFromObject(request);
+  // Tool results may quote the prompt, so look only at messages.
+  const messages = Array.isArray(input)
+    ? input.filter((item) => recordFromObject(item).role !== undefined)
+    : input;
+  return mentions(instructions) || mentions(messages);
+};
+
 const assertParsed = (body: unknown): unknown => {
   const record = recordFromObject(body);
   const events = Array.isArray(record.events) ? record.events : [];
@@ -244,10 +266,15 @@ const createProviderGateway = (
       const requestEncoding = context.req.header("content-encoding") ?? null;
       dependencies.scheduler.schedule(
         (async () => {
-          const responsePayload = assertParsed(parseBody(await responseCopy.text()));
+          // Read the copy to the end even when skipping, or the client's half can stall.
+          const responseText = await responseCopy.text();
           const requestPayload = assertParsed(
             parseBody(decodeRequestBody(requestBytes, requestEncoding))
           );
+          if (config.provider === "openai" && isCodexMemoryWork(context.req.raw.headers, requestPayload)) {
+            return;
+          }
+          const responsePayload = assertParsed(parseBody(responseText));
           const requestRecord = recordFromObject(requestPayload);
           const model = typeof requestRecord.model === "string" ? requestRecord.model : "unknown";
           const usage = usageFrom(responsePayload);

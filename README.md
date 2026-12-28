@@ -139,7 +139,20 @@ Within request and response bodies, it replaces sensitive field names and recogn
 
 It also removes the install, thread and repository identifiers that Codex attaches to each request.
 
-Traicer does **not** remove instruction files. Agents send files such as `AGENTS.md` and `CLAUDE.md`, and anything they remember about you, with every request, so that text is part of the trace. Check for personal or client details with `traicer explore`.
+### Your agent instructions stay out of the trace
+
+Agents send your instruction files (`AGENTS.md`, `CLAUDE.md`), their saved notes about you and your list of installed skills with every request. Traicer cuts that text out of the trace and leaves a marker in its place. What happens to the text is your choice:
+
+| Setting | What Traicer does |
+| --- | --- |
+| `on-request` (default) | Encrypts the text separately in your bucket. A buyer gets it only when their request asked for it and you signed those terms. |
+| `never` | Discards the text. Buyers can't get it. |
+
+Change it with `traicer privacy --agent-instructions never`, then restart Traicer. Earlier traces don't change.
+
+Traicer recognises the forms that Codex, Claude Code and OpenCode use today. Only Codex has been checked with real sessions. If the agent opens such a file itself, or quotes it, that text is part of the session and stays in the trace, so check with `traicer explore`.
+
+Codex also makes calls of its own to summarise your past sessions. Traicer forwards them and never records them.
 
 The redaction report records only detector categories and replacement counts. Detection is necessarily incomplete, so route only work you are willing to inspect and use `traicer explore` before committing any dataset.
 

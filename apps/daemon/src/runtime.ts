@@ -10,7 +10,13 @@ import {
   sha256Hex,
   signBytes,
 } from "@traice/crypto";
-import type { CanonicalTrace, CapturePolicyV1, SignedSafeManifest } from "@traice/domain";
+import type {
+  AgentInstructionsSetting,
+  CanonicalTrace,
+  CapturePolicyV1,
+  SignedSafeManifest,
+  WithheldAgentInstructions,
+} from "@traice/domain";
 import {
   createMarketplaceClient,
   createMarketplaceManifestClient,
@@ -46,6 +52,19 @@ import type { CaptureRoute } from "./capture-routes";
 
 type OperationalState = ReturnType<typeof openOperationalState>;
 
+const decoder = new TextDecoder();
+
+const isMissingObject = (error: unknown): boolean =>
+  error instanceof Error && (error.name === "NoSuchKey" || error.name === "NotFound");
+
+const withheldInstructions = (canonical: Uint8Array): WithheldAgentInstructions | undefined =>
+  (JSON.parse(decoder.decode(canonical)) as CanonicalTrace).traice.withheld?.agentInstructions;
+
+// The buyer ticks this on the request, and both sides sign it as an agreement term.
+const includesAgentInstructions = (terms: unknown): boolean =>
+  terms !== null && typeof terms === "object" &&
+  Reflect.get(terms, "agentInstructions") === "included";
+
 export interface ClassifierSettings {
   readonly apiKey?: string;
   readonly baseUrl: string;
@@ -78,6 +97,8 @@ export const createCaptureRuntime = (
           : "openai" as const,
         upstreamOrigin: bootstrap.upstreamOrigin,
       }];
+  const agentInstructions: AgentInstructionsSetting =
+    ("agentInstructions" in bootstrap ? bootstrap.agentInstructions : undefined) ?? "on-request";
   const legacyAdapterCapability = "adapterCapability" in bootstrap
     ? bootstrap.adapterCapability
     : bootstrap.legacyAdapterCapability;
@@ -169,6 +190,7 @@ export const createCaptureRuntime = (
   };
   const engine = createCaptureEngine(
     {
+      agentInstructions,
       bucketAlias: bootstrap.bucketAlias,
       deviceId: bootstrap.deviceId,
       policy,
@@ -288,6 +310,7 @@ export const createCaptureRuntime = (
         eligibleManifestCount: scoped.length,
         filterDimensions: {
           adapter: [...new Set(scoped.map(({ manifest }) => manifest.adapter))],
+          ...(agentInstructions === "on-request" ? { agentInstructions: ["on-request"] } : {}),
           ...labelled,
           domain: ["software-development", ...domain],
           model: [...new Set(scoped.map(({ manifest }) => manifest.model))],
@@ -357,6 +380,9 @@ export const createCaptureRuntime = (
     if (typeof purpose !== "string" || !terms || typeof terms !== "object" || Array.isArray(terms)) {
       throw new Error("Marketplace agreement terms are invalid");
     }
+    if (includesAgentInstructions(terms) && agentInstructions === "never") {
+      throw new Error("This buyer wants your agent instructions, but Traicer is set to never keep them");
+    }
     const signed = {
       datasetManifestId: work.dataset.id,
       licenceVersion: work.quote.licenceVersion,
@@ -395,25 +421,50 @@ export const createCaptureRuntime = (
     const localWrappingKey = base64UrlToBytes(vaultKey);
     const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
     const objects: { canonicalHash: string; ciphertextHash: string; url: string }[] = [];
+    const instructionObjects: {
+      canonicalHash: string;
+      ciphertextHash: string;
+      traceCanonicalHash: string;
+      url: string;
+    }[] = [];
+    const deliver = async (canonical: Uint8Array, traceId: string) => {
+      const envelope = await encryptTraceEnvelope({
+        canonicalBytes: canonical,
+        traceId,
+        wrappingKey: deliveryWrappingKey,
+      });
+      await objectStore.putEnvelope({ bytes: envelope.bytes, ciphertextHash: envelope.ciphertextHash });
+      state.recordDeliveryObject(envelope.ciphertextHash, expiresAt);
+      return {
+        canonicalHash: envelope.canonicalHash,
+        ciphertextHash: envelope.ciphertextHash,
+        url: await objectStore.presignGet(envelope.ciphertextHash, 900),
+      };
+    };
+    const sendInstructions = includesAgentInstructions(work.agreement.terms);
     try {
       for (const signed of selected) {
         if (!signed) continue;
         const original = await objectStore.getEnvelope(signed.manifest.ciphertextHash);
         const canonical = await decryptTraceEnvelope({ envelope: original, wrappingKey: localWrappingKey });
-        const deliveryObject = await encryptTraceEnvelope({
-          canonicalBytes: canonical,
-          traceId: signed.manifest.clientManifestId,
-          wrappingKey: deliveryWrappingKey,
-        });
-        await objectStore.putEnvelope({ bytes: deliveryObject.bytes, ciphertextHash: deliveryObject.ciphertextHash });
-        state.recordDeliveryObject(deliveryObject.ciphertextHash, expiresAt);
-        objects.push({
-          canonicalHash: deliveryObject.canonicalHash,
-          ciphertextHash: deliveryObject.ciphertextHash,
-          url: await objectStore.presignGet(deliveryObject.ciphertextHash, 900),
-        });
+        const object = await deliver(canonical, signed.manifest.clientManifestId);
+        objects.push(object);
+        const instructionsHash = sendInstructions
+          ? withheldInstructions(canonical)?.ciphertextHash
+          : undefined;
+        if (instructionsHash) {
+          const instructions = await decryptTraceEnvelope({
+            envelope: await objectStore.getEnvelope(instructionsHash),
+            wrappingKey: localWrappingKey,
+          });
+          instructionObjects.push({
+            ...await deliver(instructions, signed.manifest.clientManifestId),
+            traceCanonicalHash: object.canonicalHash,
+          });
+        }
       }
       const capability = {
+        ...(sendInstructions ? { agentInstructions: instructionObjects } : {}),
         datasetRoot: work.dataset.datasetRoot,
         expiresAt,
         objects,
@@ -458,6 +509,16 @@ export const createCaptureRuntime = (
   const deleteTrace = async (traceId: string, reason: string) => {
     const trace = state.traceObject(traceId);
     if (!trace) throw new Error("Committed local trace not found");
+    // Only the trace says where its instructions are, so read it before deleting it.
+    // On a retry it may already be gone, along with its instructions.
+    const canonical = await objectStore.getEnvelope(trace.ciphertextHash)
+      .then((envelope) => decryptTraceEnvelope({ envelope, wrappingKey: base64UrlToBytes(vaultKey) }))
+      .catch((error: unknown) => {
+        if (isMissingObject(error)) return undefined;
+        throw error;
+      });
+    const instructionsHash = canonical ? withheldInstructions(canonical)?.ciphertextHash : undefined;
+    if (instructionsHash) await objectStore.deleteEnvelope(instructionsHash);
     await objectStore.deleteEnvelope(trace.ciphertextHash);
     const signedPayload = {
       clientManifestId: trace.clientManifestId,

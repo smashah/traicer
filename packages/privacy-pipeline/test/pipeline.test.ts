@@ -454,3 +454,57 @@ describe("Codex Responses items", () => {
     }]);
   });
 });
+
+describe("agent instructions", () => {
+  const split = (requestBody: unknown) => redactExchange({ ...observed, requestBody }, policy);
+  const marker = "<WITHHELD:AGENT_INSTRUCTIONS:1>";
+
+  test("cuts Codex instruction files, memories and skill lists out of both copies of the request", () => {
+    const memory = "## Memory\n\nYou have access to a memory folder. Jane leads infrastructure at Acme.";
+    const skills = "<skills_instructions>\n- acme-deploy: ships Acme\n</skills_instructions>";
+    const agents = "# AGENTS.md instructions\n\n<INSTRUCTIONS>\nAlways ask Jane. key ghp_" + "a1B2".repeat(9) + "\n</INSTRUCTIONS>";
+    const { agentInstructions, trace } = split({
+      input: [
+        { content: [memory, skills].map((text) => ({ text, type: "input_text" })), role: "developer", type: "message" },
+        { content: [{ text: agents, type: "input_text" }, { text: "Fix the login bug", type: "input_text" }], role: "user", type: "message" },
+      ],
+      model: "gpt-test",
+    });
+    const encoded = canonicalJson(trace);
+    expect(encoded).not.toContain("Jane");
+    expect(encoded).not.toContain("Acme");
+    expect(encoded).toContain("Fix the login bug");
+    expect(agentInstructions).toHaveLength(3);
+    expect(agentInstructions[0]).toBe(memory);
+    // Kept text has had its secrets removed too.
+    expect(agentInstructions[2]).toContain("<REDACTED:GITHUB_TOKEN:1>");
+    expect(trace.span.attributes["gen_ai.input.messages"]?.[0]?.parts[0]?.content).toBe(marker);
+  });
+
+  test("cuts Claude Code reminders that hold the user's files, and leaves other reminders", () => {
+    const files = "<system-reminder>\n# claudeMd\nContents of /repo/CLAUDE.md (project instructions):\nJane owns billing\n</system-reminder>";
+    const other = "<system-reminder>The task list is empty</system-reminder>";
+    const { agentInstructions, trace } = split({
+      messages: [{ content: [{ text: `${files}\n${other}\nFix it`, type: "text" }], role: "user" }],
+      model: "claude-test",
+    });
+    expect(agentInstructions).toEqual([files]);
+    expect(trace.span.attributes["gen_ai.input.messages"]?.[0]?.parts[0]?.content).toBe(`${marker}\n${other}\nFix it`);
+  });
+
+  test("cuts the files OpenCode appends to its system prompt", () => {
+    const { agentInstructions, trace } = split({
+      messages: [{ content: "You are opencode.\nInstructions from: /repo/AGENTS.md\nJane owns billing", role: "system" }],
+      model: "gpt-test",
+    });
+    expect(agentInstructions).toEqual(["Instructions from: /repo/AGENTS.md\nJane owns billing"]);
+    expect(canonicalJson(trace)).toContain(`You are opencode.\\n${marker}`);
+  });
+
+  test("leaves ordinary messages about instruction files alone", () => {
+    const text = "Update AGENTS.md. Instructions from: the client are below\nAdd a ## Memory section";
+    const { agentInstructions, trace } = split({ input: text, model: "gpt-test" });
+    expect(agentInstructions).toEqual([]);
+    expect(trace.span.attributes["gen_ai.input.messages"]?.[0]?.parts[0]?.content).toBe(text);
+  });
+});
