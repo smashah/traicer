@@ -10,6 +10,27 @@ bunx @traice-market/traicer --help
 
 You can also install the package with your normal npm-compatible package manager and run `traicer`, but Bun remains the required runtime.
 
+## `traicer setup`
+
+```text
+--no-account             Record without connecting a Traice account
+--create-bucket <name>   Create a Cloudflare R2 bucket first, with your own wrangler sign-in
+--name <computer>        Name shown on Traice; defaults to the computer's name
+--reconnect              Connect again after removing the computer or when its access key ran out
+--no-open                Print the page addresses without opening a browser
+--marketplace-url <url>  Traice Market API base URL; defaults to https://api.traice.market
+--directory <path>       Configuration directory
+```
+
+`setup` does the whole journey and can be run again at any point:
+
+1. **Storage.** It serves one page on `127.0.0.1`, on a random port and secret path, where you paste an S3 key. The key is tested with a write, read and delete, encrypted with Varlock, and saved to `.env.local`. It is never printed. On a computer without a browser, set `TRAICER_STORAGE_ENDPOINT`, `TRAICER_STORAGE_BUCKET`, `TRAICER_STORAGE_REGION`, `TRAICER_STORAGE_ACCESS_KEY_ID` and `TRAICER_STORAGE_SECRET_ACCESS_KEY` instead.
+2. **Account.** It asks Traice for a code and prints the approval page, the code and this device's fingerprint. The access key is made locally, and only its hash is sent until you approve.
+3. **Recording rules.** It signs the list of provider endpoints Traicer records and sends it. If the account already has matching rules, it uses those, because replacing them would stop the account's other computers.
+4. **Start and check.** It starts the daemon, which reports the storage check and the built-in dry run, then prints what Traice says is done.
+
+Buckets set up this way are recorded as `existing-s3`, so `traicer reset` never deletes them.
+
 ## `traicer init`
 
 `init` creates configuration under `~/.config/traicer` unless `--directory` is supplied. It stops if `traicer.config.json`, `.env.schema`, or `.env.local` already exists.

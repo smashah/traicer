@@ -61,13 +61,7 @@ Traice Market does not receive the request or response body, provider or storage
 
 Reconciliation makes existing local-first captures available to later marketplace workflows; it does not upload the trace body, list a dataset, approve a sale, or promise a buyer. Keep the bucket objects and local Traicer configuration, including its encrypted key material, because Traicer needs them for any later seller-approved delivery.
 
-To connect an account later, stop capture, add `TRAICER_MARKETPLACE_CREDENTIAL` to `~/.config/traicer/.env.local`, encrypt the new value, and restart. The next startup reconciles the pending safe metadata:
-
-```sh
-bunx @traice-market/traicer stop
-bunx @traice-market/traicer secrets
-bunx @traice-market/traicer start --detach
-```
+To connect an account later, run `bunx @traice-market/traicer setup`. It keeps your storage key, asks you to approve the computer in your browser, and restarts Traicer. The pending safe metadata is sent on that start.
 
 ## Make the first capture
 
@@ -75,7 +69,25 @@ You need an Anthropic or OpenAI credential and a dedicated Cloudflare R2, AWS S3
 
 CLI initialization is AI-provider agnostic: one storage configuration includes both Anthropic and OpenAI capture routes. The client launched with `traicer run`, or the API path used with a revealed gateway URL, selects the route for each session.
 
+### One command, or one prompt
+
+```sh
+bunx @traice-market/traicer setup
+```
+
+Setup opens a page on your own computer for the storage key, checks the key against your bucket, asks you to approve the computer on Traice, and starts recording. Add `--no-account` to record without a Traice account. It's safe to run again: it carries on from the last finished step.
+
+Your AI agent can run it for you. Copy this to it:
+
+```text
+Set up Traice on this computer so it can record my coding sessions. Read https://traice.market/setup.md and follow it. Ask me when you need me, and never ask me to paste a key or password into this chat.
+```
+
+The agent never sees the storage key. Afterwards, link a project and start your agent through Traicer, as in step 4 below.
+
 ### Complete Cloudflare R2 + CLI path
+
+Use this path when you want Alchemy to manage the bucket.
 
 This path creates the bucket and reaches a verifiable first trace. Wrangler account discovery and Alchemy deployment authentication are separate: Traicer reads only public account metadata from Wrangler, while Alchemy handles its own browser-based deployment login.
 

@@ -7,15 +7,10 @@ Traicer is an operator preview. It requires Bun 1.3 or newer and scoped credenti
 ## Quick start
 
 ```sh
-bunx @traice-market/traicer init \
-  --storage cloudflare-r2
+# Storage, account, recording rules and a test run, in one go:
+bunx @traice-market/traicer setup
 
-# Fill the external credential fields in ~/.config/traicer/.env.local.
-bunx @traice-market/traicer secrets
-bunx @traice-market/traicer start --detach
-bunx @traice-market/traicer status
-
-# In another terminal, from the repository you want to capture:
+# From the repository you want to capture:
 bunx @traice-market/traicer project link
 bunx @traice-market/traicer run -- claude
 ```
@@ -27,6 +22,7 @@ Initialization is AI-provider agnostic: Traicer generates Anthropic and OpenAI a
 ## Commands
 
 ```text
+traicer setup [options]              Connect storage and an account, then start recording
 traicer init [options]               Create configuration and optional storage infrastructure
 traicer reset [--yes] [--state-store] Destroy managed storage and remove generated local state
 traicer project link|status|unlink   Manage this repository's private local scope link

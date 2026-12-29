@@ -29,6 +29,8 @@
     "@traice/api-contract": "workspace:*",
     "@traice/crypto": "workspace:*",
     "@traice/domain": "workspace:*",
+    "@traice/marketplace-client": "workspace:*",
+    "@traice/privacy-pipeline": "workspace:*",
     "@traice/session-labels": "workspace:*",
     "@traice/state-sqlite": "workspace:*",
     "@traice/storage-s3": "workspace:*",
