@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, ubuntu-24.04, windows-2025]
+        os: [macos-15, ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: oven-sh/setup-bun@v2
@@ -55,11 +55,12 @@ jobs:
       - name: Load the published CLI and OpenTUI native dependencies
         shell: bash
         run: |
-          for attempt in 1 2 3 4 5; do
+          # npm can take several minutes to serve a version after it's published.
+          for attempt in $(seq 1 20); do
             if bunx "@traice-market/traicer@${{ needs.release-context.outputs.version }}" __opentui-smoke; then
               exit 0
             fi
-            sleep $((attempt * 5))
+            sleep 30
           done
           exit 1
 
@@ -71,7 +72,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-15
             bun_target: bun-darwin-arm64
             rust_target: aarch64-apple-darwin
             bundle: app,dmg
