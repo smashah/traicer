@@ -65,6 +65,11 @@ const includesAgentInstructions = (terms: unknown): boolean =>
   terms !== null && typeof terms === "object" &&
   Reflect.get(terms, "agentInstructions") === "included";
 
+// Imported chats could have been edited, so a buyer only gets them after agreeing to.
+const includesImportedChats = (terms: unknown): boolean =>
+  terms !== null && typeof terms === "object" &&
+  Reflect.get(terms, "importedChats") === "included";
+
 export interface ClassifierSettings {
   readonly apiKey?: string;
   readonly baseUrl: string;
@@ -277,10 +282,16 @@ export const createCaptureRuntime = (
     const eligible = manifests.length;
     const traceBand = (count: number) => count < 10 ? "under-10" : count < 100 ? "10-99" : count < 1_000 ? "100-999" : "1000+";
     const tokenBand = (count: number) => count < 10_000 ? "under-10k" : count < 1_000_000 ? "10k-999k" : "1m+";
-    const byScope = new Map<string, typeof manifests>();
+    // Live recordings and imported chats are never counted together: a buyer has to
+    // see which is which before asking for them.
+    const groups = new Map<string, { readonly isImported: boolean; readonly projectScopeId: string; readonly scoped: typeof manifests[number][] }>();
     for (const signed of manifests) {
-      const scope = signed.manifest.projectScopeId ?? "unscoped";
-      byScope.set(scope, [...(byScope.get(scope) ?? []), signed]);
+      const isImported = signed.manifest.provenance === "imported_transcript";
+      const projectScopeId = signed.manifest.projectScopeId ?? "unscoped";
+      const key = `${isImported}:${projectScopeId}`;
+      const group = groups.get(key) ?? { isImported, projectScopeId, scoped: [] };
+      group.scoped.push(signed);
+      groups.set(key, group);
     }
     const sessionRows = state.sessionInventory();
     const labelDimensions = (projectScopeId: string) =>
@@ -302,8 +313,9 @@ export const createCaptureRuntime = (
       },
       deviceId: bootstrap.deviceId,
       generatedAt: now,
-      segments: [...byScope.entries()].map(([projectScopeId, scoped]) => {
-        const { domain = [], task = [], ...labelled } = labelDimensions(projectScopeId);
+      segments: [...groups.values()].map(({ isImported, projectScopeId, scoped }) => {
+        // Labels are worked out while recording, so an imported chat has none.
+        const { domain = [], task = [], ...labelled } = isImported ? {} : labelDimensions(projectScopeId);
         return {
         coarseningLevel: 1,
         effectiveFrom: sourceStartAt,
@@ -315,11 +327,12 @@ export const createCaptureRuntime = (
           domain: ["software-development", ...domain],
           model: [...new Set(scoped.map(({ manifest }) => manifest.model))],
           projectScopeId,
+          provenance: [isImported ? "imported_transcript" : "provider_exchange"],
           provider: [...new Set(scoped.map(({ manifest }) => manifest.provider))],
           task: ["coding-agent", ...task],
           verificationTier: ["self_attested"],
         },
-        label: "Seller-approved coding-agent traces",
+        label: isImported ? "Chats imported from a tool's saved history" : "Seller-approved coding-agent traces",
         tokenCountBand: tokenBand(scoped.reduce((total, item) => total + item.manifest.inputTokens + item.manifest.outputTokens, 0)),
         traceCountBand: traceBand(scoped.length),
         visibility: scoped.length >= 10 ? "qualified_buyers" as const : "private" as const,
@@ -341,10 +354,19 @@ export const createCaptureRuntime = (
     const requestedScope = typeof work.request.projectScopeId === "string"
       ? work.request.projectScopeId
       : undefined;
-    const manifests = state.committedManifests().filter((signed) => requestedScope === undefined || (
+    const matching = state.committedManifests().filter((signed) => requestedScope === undefined || (
       signed.manifest.projectScopeId === requestedScope
-    )).slice(0, work.request.requestedTraceCount);
-    if (manifests.length === 0) throw new Error("No committed local manifests are eligible");
+    ));
+    const recordedLive = matching.filter(({ manifest }) => manifest.provenance === "provider_exchange");
+    const manifests = (includesImportedChats(work.request.rightsTerms)
+      ? [...recordedLive, ...matching.filter(({ manifest }) => manifest.provenance !== "provider_exchange")]
+      : recordedLive
+    ).slice(0, work.request.requestedTraceCount);
+    if (manifests.length === 0) {
+      throw new Error(matching.length > 0
+        ? "This buyer only wants chats recorded live, and you have none ready"
+        : "No committed local manifests are eligible");
+    }
     const orderedManifestCommitments = manifests
       .map(({ manifest }) => manifest.canonicalHash)
       .sort();
@@ -644,7 +666,6 @@ export const createCaptureRuntime = (
       scheduler.schedule(Promise.allSettled([
         marketplace.commitStorageHealth(storageHealth),
         marketplace.commitDryRun(dryRun),
-        publishInventory(),
       ]).then((results) => {
         if (results.some((result) => result.status === "rejected")) {
           state.recordEvent("marketplace.bootstrap_pending", {
@@ -655,6 +676,22 @@ export const createCaptureRuntime = (
     },
     commitDataset,
     cleanupExpiredDeliveries,
+    publishInventory: async () => {
+      if (bootstrap.marketplace.credential) await publishInventory();
+    },
+    refreshSummaries: () => {
+      if (!bootstrap.marketplace.credential) return;
+      scheduler.schedule(
+        state.reconcile(remoteSink)
+          .then(publishInventory)
+          .then(() => {
+            marketplaceState = "connected";
+          })
+          .catch(() => {
+            state.recordEvent("marketplace.inventory_deferred", { safeErrorCode: "marketplace_unavailable" });
+          })
+      );
+    },
     clearTraceCache: plaintextCache.clear,
     pauseCapture: () => {
       captureEnabled = false;

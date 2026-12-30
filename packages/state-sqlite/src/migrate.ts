@@ -14,14 +14,15 @@ export const migrateOperationalState = <TSchema extends Record<string, unknown>>
     )
   `));
 
-  const latest = db.get<[number]>(sql.raw(`
-    SELECT created_at
-    FROM __drizzle_migrations
-    ORDER BY created_at DESC
-    LIMIT 1
-  `))?.[0];
-
+  // The recorder and the app open the same file, so take the write lock before
+  // looking at which migrations have run.
   db.transaction((tx) => {
+    const latest = tx.get<[number]>(sql.raw(`
+      SELECT created_at
+      FROM __drizzle_migrations
+      ORDER BY created_at DESC
+      LIMIT 1
+    `))?.[0];
     for (const migration of operationalMigrations) {
       if (latest !== undefined && latest >= migration.folderMillis) {
         continue;
@@ -36,5 +37,5 @@ export const migrateOperationalState = <TSchema extends Record<string, unknown>>
         VALUES (${migration.hash}, ${migration.folderMillis})
       `);
     }
-  });
+  }, { behavior: "immediate" });
 };

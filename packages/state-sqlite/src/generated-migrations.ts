@@ -55,5 +55,24 @@ export const operationalMigrations = [
       "\nCREATE INDEX `trace_labels_session_idx` ON `trace_labels` (`session_key`);"
     ],
     "tag": "0002_nebulous_stranger"
+  },
+  {
+    "bps": true,
+    "folderMillis": 1798630393943,
+    "hash": "16b360008732d1d271d49bcdc8f3dc167776c00a16b047215d741b00d9516538",
+    "idx": 3,
+    "sql": [
+      "CREATE TABLE `chosen_words` (\n\t`chat_key` text DEFAULT '' NOT NULL,\n\t`created_at` integer NOT NULL,\n\t`word` text NOT NULL\n);\n",
+      "\nCREATE UNIQUE INDEX `chosen_words_unique` ON `chosen_words` (`chat_key`,`word`);",
+      "\nCREATE TABLE `found_chats` (\n\t`chat_key` text PRIMARY KEY NOT NULL,\n\t`checked_at` integer,\n\t`choice` text,\n\t`ended_at` integer NOT NULL,\n\t`failure_code` text,\n\t`file_modified_at` integer NOT NULL,\n\t`location` text NOT NULL,\n\t`message_count` integer,\n\t`project` text,\n\t`removed_json` text,\n\t`save_state` text,\n\t`seen_at` integer NOT NULL,\n\t`size_bytes` integer NOT NULL,\n\t`source` text NOT NULL,\n\t`started_at` integer NOT NULL,\n\t`trace_id` text,\n\t`warnings_json` text\n);\n",
+      "\nCREATE INDEX `found_chats_project_idx` ON `found_chats` (`project`,`ended_at`);",
+      "\nCREATE INDEX `found_chats_ended_idx` ON `found_chats` (`ended_at`);",
+      "\nCREATE INDEX `found_chats_location_idx` ON `found_chats` (`source`,`location`);",
+      "\nCREATE INDEX `found_chats_save_idx` ON `found_chats` (`save_state`);",
+      "\nALTER TABLE `trace_lifecycle` ADD `chat_key` text;",
+      "\nALTER TABLE `trace_lifecycle` ADD `provenance` text DEFAULT 'provider_exchange' NOT NULL;",
+      "\nCREATE INDEX `trace_lifecycle_chat_key_idx` ON `trace_lifecycle` (`chat_key`);"
+    ],
+    "tag": "0003_chat_history"
   }
 ] satisfies OperationalMigration[];

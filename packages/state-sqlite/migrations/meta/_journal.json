@@ -22,6 +22,13 @@
       "when": 1792875400578,
       "tag": "0002_nebulous_stranger",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798630393943,
+      "tag": "0003_chat_history",
+      "breakpoints": true
     }
   ]
 }

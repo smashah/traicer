@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "exports": {
+    "./main": "./src/index.ts"
+  },
   "scripts": {
     "build": "bun build src/index.ts --compile --target bun --outfile dist/traicer-daemon",
     "dev": "bun --watch src/index.ts",
@@ -14,6 +17,7 @@
   "dependencies": {
     "@traice/api-contract": "workspace:*",
     "@traice/capture-core": "workspace:*",
+    "@traice/chat-history": "workspace:*",
     "@traice/crypto": "workspace:*",
     "@traice/domain": "workspace:*",
     "@traice/effect-runtime": "workspace:*",
