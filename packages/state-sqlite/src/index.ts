@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
+import { chmodSync } from "node:fs";
 
 import type { MarketplaceManifestSink } from "@traice/capture-core";
 import type { CaptureProvider, SignedSafeManifest, TraceProvenance, TraceProvider } from "@traice/domain";
@@ -89,6 +90,9 @@ const boundedLimit = (limit: number, maximum: number) =>
 
 export const openOperationalState = (path: string) => {
   const sqlite = new Database(path, { create: true, strict: true });
+  // It holds folder names and the words someone asked to have removed. SQLite gives
+  // its side files the same permissions, so set them before any are made.
+  if (path !== ":memory:" && process.platform !== "win32") chmodSync(path, 0o600);
   // Two processes write here, so wait for the other's write instead of failing.
   sqlite.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
 

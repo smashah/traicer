@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import type { HistorySource } from "./sources";
+
 export const CANONICAL_TRACE_SCHEMA = "traice.otel-genai.trace/1" as const;
 // An imported chat was never a provider exchange, so it has its own schema and
 // can't be mistaken for one that Traicer recorded live.
@@ -44,8 +46,7 @@ export type TraceProvider = CaptureProvider | "other";
 export const TRACE_PROVENANCES = ["provider_exchange", "imported_transcript"] as const;
 export type TraceProvenance = (typeof TRACE_PROVENANCES)[number];
 
-export const HISTORY_SOURCES = ["claude-code", "codex", "opencode", "chatgpt", "claude"] as const;
-export type HistorySource = (typeof HISTORY_SOURCES)[number];
+export { HISTORY_SOURCES, type HistorySource } from "./sources";
 
 /** `reported` came from the tool's own records; `estimated` is worked out from the text length. */
 export type TokenCountBasis = "estimated" | "reported";

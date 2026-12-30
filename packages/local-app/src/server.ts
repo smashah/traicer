@@ -146,11 +146,16 @@ export const startLocalApp = (options: LocalAppOptions) => {
 
   // Secrets stay in this process's memory. They're read again only after something changes them.
   let computer: Promise<Computer | undefined> | undefined;
-  const loadComputer = (): Promise<Computer | undefined> => {
-    computer ??= host.load().catch((error: unknown) => {
-      computer = undefined;
-      throw error;
-    });
+  let stamp: string | undefined;
+  const loadComputer = async (): Promise<Computer | undefined> => {
+    const now = await host.stamp();
+    if (!computer || now !== stamp) {
+      stamp = now;
+      computer = host.load().catch((error: unknown) => {
+        computer = undefined;
+        throw error;
+      });
+    }
     return computer;
   };
   const reload = (): Promise<Computer | undefined> => {
@@ -379,12 +384,15 @@ export const startLocalApp = (options: LocalAppOptions) => {
   app.get("/api/chats/:key/preview", async (context) => {
     const row = chat(context);
     const preview = await library.preview(row);
+    const changedOnly = context.req.query("changed") === "yes";
     const page: ChatPreview = {
+      changed: preview.changed,
       chat: await library.present(row),
       heldBack: preview.heldBack,
       messages: preview.page(
         wholeNumber(context.req.query("from"), 0, Number.MAX_SAFE_INTEGER),
-        wholeNumber(context.req.query("count"), PREVIEW_LIMIT, PREVIEW_LIMIT)
+        wholeNumber(context.req.query("count"), PREVIEW_LIMIT, PREVIEW_LIMIT),
+        { changedOnly }
       ),
       model: preview.model,
       picturesLeftOut: preview.picturesLeftOut,
@@ -396,7 +404,7 @@ export const startLocalApp = (options: LocalAppOptions) => {
   });
   app.get("/api/chats/:key/messages/:index", async (context) => {
     const preview = await library.preview(chat(context));
-    const [message] = preview.page(wholeNumber(context.req.param("index"), 0, Number.MAX_SAFE_INTEGER), 1, true);
+    const [message] = preview.page(wholeNumber(context.req.param("index"), 0, Number.MAX_SAFE_INTEGER), 1, { isWhole: true });
     if (!message) throw new AppProblem("gone", "That message isn't in this chat.", 404);
     return context.json(message);
   });

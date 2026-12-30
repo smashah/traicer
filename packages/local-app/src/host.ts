@@ -71,6 +71,8 @@ export interface AppHost {
   readonly forgetAccount: () => Promise<void>;
   /** Nothing until storage has been connected once. */
   readonly load: () => Promise<Computer | undefined>;
+  /** Changes whenever the settings do, including when another program changed them. */
+  readonly stamp: () => Promise<string>;
   readonly openInBrowser: (url: string) => void;
   readonly recorder: {
     readonly connection: () => Promise<RecorderConnection | undefined>;

@@ -191,6 +191,7 @@ export const createSaver = (options: {
       await earlier;
       await run();
     })().catch(() => {
+      state.recordEvent("history.save_failed", { safeErrorCode: "could_not_start" });
       status = { ...status, pauseReason: "storage", state: "paused" };
     });
   };

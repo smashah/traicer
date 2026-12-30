@@ -126,6 +126,8 @@ export interface PreviewMessage {
 }
 
 export interface ChatPreview {
+  /** How many messages lost something. */
+  readonly changed: number;
   readonly chat: ListedChat;
   readonly heldBack: number;
   readonly messages: readonly PreviewMessage[];

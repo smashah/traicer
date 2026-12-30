@@ -91,7 +91,13 @@ interface Row {
 export interface PreparedPreview {
   readonly heldBack: number;
   readonly model: string;
-  readonly page: (from: number, count: number, isWhole?: boolean) => readonly PreviewMessage[];
+  /** How many messages lost something. */
+  readonly changed: number;
+  readonly page: (
+    from: number,
+    count: number,
+    options?: { readonly changedOnly?: boolean; readonly isWhole?: boolean }
+  ) => readonly PreviewMessage[];
   readonly picturesLeftOut: number;
   readonly removed: Readonly<Record<string, number>>;
   readonly size: number;
@@ -112,6 +118,7 @@ export const preparePreview = async (
 ): Promise<PreparedPreview> => {
   const redactor = createChatRedactor(removeText);
   const rows: Row[] = [];
+  const changed: number[] = [];
   let size = 0;
   for (const original of chat.messages) {
     const { message } = redactor.redact(original);
@@ -120,6 +127,7 @@ export const preparePreview = async (
       const before = partText(source);
       const after = partText(part);
       size += before.length + after.length;
+      if (before !== after) changed.push(rows.length);
       rows.push({
         after,
         before,
@@ -131,25 +139,32 @@ export const preparePreview = async (
     await pause();
   }
   for (const text of chat.instructions) redactor.holdBack(text);
+  const shown = (index: number, isWhole: boolean): PreviewMessage => {
+    const row = rows[index]!;
+    const marked = markSegments(row.after);
+    const limit = isWhole ? Number.MAX_SAFE_INTEGER : SHOWN_CHARACTERS;
+    const after = shorten(marked, limit);
+    const before = shorten(row.before === row.after ? marked : lineUp(row.before, marked), limit);
+    return {
+      after: after.segments,
+      before: before.segments,
+      index,
+      isShortened: after.isShortened || before.isShortened,
+      ...(row.name ? { name: row.name } : {}),
+      removed: row.removed,
+      role: row.role,
+    };
+  };
   return {
+    changed: changed.length,
     heldBack: redactor.agentInstructions().length,
     model: chat.model,
-    page: (from, count, isWhole = false) =>
-      rows.slice(from, from + count).map((row, offset) => {
-        const marked = markSegments(row.after);
-        const limit = isWhole ? Number.MAX_SAFE_INTEGER : SHOWN_CHARACTERS;
-        const after = shorten(marked, limit);
-        const before = shorten(row.before === row.after ? marked : lineUp(row.before, marked), limit);
-        return {
-          after: after.segments,
-          before: before.segments,
-          index: from + offset,
-          isShortened: after.isShortened || before.isShortened,
-          ...(row.name ? { name: row.name } : {}),
-          removed: row.removed,
-          role: row.role,
-        };
-      }),
+    page: (from, count, { changedOnly = false, isWhole = false } = {}) => {
+      const indexes = changedOnly
+        ? changed.slice(from, from + count)
+        : Array.from({ length: Math.max(0, Math.min(count, rows.length - from)) }, (_, offset) => from + offset);
+      return indexes.map((index) => shown(index, isWhole));
+    },
     picturesLeftOut: chat.picturesLeftOut,
     removed: redactor.counts(),
     size,

@@ -11,6 +11,8 @@ import {
   parseCloudflareAccountId,
   type CloudflareAccountId,
 } from "@traice/local-app/cloudflare";
+import { printAppSecrets } from "./app-host";
+import { closeApp, openApp, serveApp } from "./app-service";
 import {
   agentInstructionsSetting,
   createBootstrap,
@@ -176,6 +178,7 @@ const cloudflareEnvironment = (config: TraicerConfig): Readonly<Record<string, s
 
 const reset = async () => {
   const directory = resolve(flag("--directory") ?? defaultDirectory);
+  await closeApp(directory);
   if (await Bun.file(resolve(directory, ".runtime.json")).exists()) {
     throw new Error(`Traicer may still be running; run \`traicer stop --directory ${JSON.stringify(directory)}\` before reset`);
   }
@@ -220,6 +223,7 @@ const reset = async () => {
     "traicer.config.json",
     ".env.schema",
     ".env.local",
+    ".app.json",
     ".runtime.json",
     "project-links.json",
     ".alchemy",
@@ -396,7 +400,7 @@ const stopResolved = async () => {
   console.log("Traicer stopped");
 };
 
-const help = () => console.log(`Traicer ${packageJson.version}\n\nUsage:\n  traicer setup [--no-account] [--create-bucket <name>] [--name <computer>] [--reconnect] [--no-open] [--directory <path>]\n  traicer init [--storage cloudflare-r2|aws-s3|existing-s3] [options]\n  traicer reset [--directory <path>] [--yes] [--state-store]\n  traicer secrets [--directory <path>]\n  traicer start [--directory <path>] [--detach]\n  traicer stop [--directory <path>]\n  traicer traces list [--limit <count>] [--offset <count>] [--json]\n  traicer traces show <trace-id|object-key> [--json]\n  traicer traces export <trace-id|object-key> --output <path> [--force]\n  traicer traces cache status|clear [--json]\n  traicer explore\n  traicer status [--json]\n  traicer urls [--reveal] [--json]\n  traicer instructions [--reveal] [--json]\n\nSetup does everything in one go: storage, account, recording rules and a test run. It's safe to run again.\n\nInit options:\n  --account-id <id>       Cloudflare account ID for R2\n  --bucket <name>         Bucket name (required for existing S3)\n  --deploy                Confirm and run the Alchemy deployment\n  --directory <path>      Config directory (default: ~/.config/traicer)\n  --endpoint <url>        Existing S3-compatible endpoint\n  --marketplace-url <url> Traice Market API base URL\n  --region <region>       AWS/signing region (default: us-east-1)\n  --yes                   Accept safe defaults; never implies --deploy\n\nReset options:\n  --state-store           Also remove Alchemy's account-level Cloudflare state store\n  --yes                   Confirm destruction without prompting\n\nTraicer generates Anthropic and OpenAI route configuration over one seller-owned storage bucket.\n`);
+const help = () => console.log(`Traicer ${packageJson.version}\n\nUsage:\n  traicer [open] [--no-open] [--directory <path>]    Open the app: find past chats, check them and save them\n  traicer setup [--no-account] [--create-bucket <name>] [--name <computer>] [--reconnect] [--no-open] [--directory <path>]\n  traicer init [--storage cloudflare-r2|aws-s3|existing-s3] [options]\n  traicer reset [--directory <path>] [--yes] [--state-store]\n  traicer secrets [--directory <path>]\n  traicer start [--directory <path>] [--detach]\n  traicer stop [--directory <path>]\n  traicer traces list [--limit <count>] [--offset <count>] [--json]\n  traicer traces show <trace-id|object-key> [--json]\n  traicer traces export <trace-id|object-key> --output <path> [--force]\n  traicer traces cache status|clear [--json]\n  traicer explore\n  traicer status [--json]\n  traicer urls [--reveal] [--json]\n  traicer instructions [--reveal] [--json]\n\nSetup does everything in one go: storage, account, recording rules and a test run. It's safe to run again.\n\nInit options:\n  --account-id <id>       Cloudflare account ID for R2\n  --bucket <name>         Bucket name (required for existing S3)\n  --deploy                Confirm and run the Alchemy deployment\n  --directory <path>      Config directory (default: ~/.config/traicer)\n  --endpoint <url>        Existing S3-compatible endpoint\n  --marketplace-url <url> Traice Market API base URL\n  --region <region>       AWS/signing region (default: us-east-1)\n  --yes                   Accept safe defaults; never implies --deploy\n\nReset options:\n  --state-store           Also remove Alchemy's account-level Cloudflare state store\n  --yes                   Confirm destruction without prompting\n\nTraicer generates Anthropic and OpenAI route configuration over one seller-owned storage bucket.\n`);
 
 const withResolvedSecrets = async (
   internalCommand: "__explore" | "__project" | "__rules" | "__run" | "__service" | "__setup-result" | "__stop" | "__traces",
@@ -408,6 +412,40 @@ const withResolvedSecrets = async (
     ...varlockCommand("run"), "--path", directory, "--inject", "vars", "--",
     process.execPath, import.meta.path, internalCommand, ...forwardedArgs,
   ], process.cwd());
+};
+
+const DEFAULT_MARKETPLACE_URL = "https://api.traice.market";
+const canOpenBrowser = (): boolean =>
+  !hasFlag("--no-open") && !process.env.SSH_CONNECTION && !process.env.CI;
+
+const open = async () => {
+  const directory = resolve(flag("--directory") ?? defaultDirectory);
+  const marketplaceUrl = flag("--marketplace-url");
+  await openApp({
+    cliPath: import.meta.path,
+    directory,
+    forward: ["--directory", directory, ...(marketplaceUrl ? ["--marketplace-url", marketplaceUrl] : [])],
+    openWindow: canOpenBrowser(),
+    version: packageJson.version,
+  });
+};
+
+const serve = () => serveApp({
+  cliPath: import.meta.path,
+  directory: resolve(flag("--directory") ?? defaultDirectory),
+  marketplaceApiBaseUrl: flag("--marketplace-url") ?? DEFAULT_MARKETPLACE_URL,
+  version: packageJson.version,
+});
+
+const stop = async () => {
+  const directory = resolve(flag("--directory") ?? defaultDirectory);
+  if (await closeApp(directory)) console.log("The Traicer app closed");
+  // Someone can use the app without ever setting up recording.
+  if (!await readExistingScaffold(directory)) {
+    console.log("Traicer is not running");
+    return;
+  }
+  await withResolvedSecrets("__stop");
 };
 
 const SETUP_RESULT_ATTEMPTS = 15;
@@ -423,9 +461,9 @@ const setup = async () => {
     ...(createBucket ? { createBucket } : {}),
     connectAccount: !hasFlag("--no-account"),
     directory,
-    marketplaceApiBaseUrl: flag("--marketplace-url") ?? "https://api.traice.market",
+    marketplaceApiBaseUrl: flag("--marketplace-url") ?? DEFAULT_MARKETPLACE_URL,
     ...(name ? { name } : {}),
-    openBrowser: !hasFlag("--no-open") && !process.env.SSH_CONNECTION && !process.env.CI,
+    openBrowser: canOpenBrowser(),
     reconnect: hasFlag("--reconnect"),
     version: packageJson.version,
   });
@@ -760,7 +798,9 @@ const privacy = async () => {
 };
 
 try {
-  if (command === "init") await initialize();
+  // Only options, such as --directory, still means "open the app".
+  if (!command || command === "open" || (command.startsWith("--") && !["--help", "--version"].includes(command))) await open();
+  else if (command === "init") await initialize();
   else if (command === "setup") await setup();
   else if (command === "__rules") await rulesResolved();
   else if (command === "__setup-result") await setupResultResolved();
@@ -775,7 +815,9 @@ try {
   else if (command === "explore") await withResolvedSecrets("__explore");
   else if (command === "secrets") await encryptSecrets();
   else if (command === "start") await start();
-  else if (command === "stop") await withResolvedSecrets("__stop");
+  else if (command === "stop") await stop();
+  else if (command === "__app") await serve();
+  else if (command === "__app-secrets") printAppSecrets();
   else if (command === "__start") await startResolved();
   else if (command === "__stop") await stopResolved();
   else if (command === "__project") await projectResolved();
@@ -789,7 +831,7 @@ try {
     console.log("OpenTUI explorer renderer initialized");
   }
   else if (command === "--version" || command === "-v") console.log(packageJson.version);
-  else if (!command || command === "--help" || command === "-h") {
+  else if (command === "--help" || command === "-h") {
     help();
     console.log("Owner trace access:\n  traicer traces list [--provider <name>] [--client <name>] [--state <state>] [--since <time>] [--limit <count>] [--offset <count>] [--json]\n  traicer traces show <trace-id|object-key|ciphertext-hash> [--json] [--stdout]\n  traicer traces export <selector...> --output <path> [--format json|jsonl|markdown] [--force]\n\nProject capture:\n  traicer project link|status|unlink [--scope-id <uuid>]\n  traicer run [--directory <path>] -- claude|codex|opencode [args]\n\nPrivacy:\n  traicer privacy [--agent-instructions on-request|never]");
   }
