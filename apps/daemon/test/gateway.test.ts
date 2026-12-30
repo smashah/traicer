@@ -135,6 +135,45 @@ describe("OpenAI-compatible fixed-upstream gateway", () => {
   });
 });
 
+describe("telling a live recording and a saved chat apart", () => {
+  test("gives a recording the same code as the chat in the tool's own history", async () => {
+    const { chatKeyFor } = await import("@traice/chat-history/chat-key");
+    const session = "0b7e1516-28ae-4d2a-a6ab-f7158809cf4f";
+    const record = async (client: "codex" | "opencode", headers: Record<string, string>, body: object) => {
+      const scheduler = createGatewayScheduler();
+      const captures: ObservedProviderExchange[] = [];
+      const app = createOpenAiGateway({
+        capture: async (exchange) => { captures.push(exchange); },
+        captureEnabled: () => true,
+        client,
+        fetchUpstream: async () => Response.json({ usage: {} }),
+        resolveRoute: async () => ({
+          captureRunId: crypto.randomUUID(),
+          client,
+          expiresAt: "2030-01-01T00:00:00.000Z",
+          projectScopeId: crypto.randomUUID(),
+          providers: ["openai"],
+          routeId: crypto.randomUUID(),
+        }),
+        scheduler,
+        upstreamOrigin: "https://api.openai.com",
+      });
+      await app.request("http://127.0.0.1/openai/any/v1/responses", {
+        body: JSON.stringify({ model: "gpt-test", ...body }),
+        headers,
+        method: "POST",
+      });
+      await scheduler.drain();
+      return captures[0];
+    };
+    expect((await record("codex", {}, { prompt_cache_key: session }))?.chatKey).toBe(chatKeyFor("codex", session));
+    expect((await record("opencode", { "x-opencode-session": "ses_1234567890" }, {}))?.chatKey)
+      .toBe(chatKeyFor("opencode", "ses_1234567890"));
+    // Nothing is guessed when the tool doesn't say.
+    expect((await record("codex", {}, {}))?.chatKey).toBeUndefined();
+  });
+});
+
 describe("Anthropic fixed-upstream gateway", () => {
   test("removes upstream compression metadata after Bun decodes the response body", async () => {
     const scheduler = createGatewayScheduler();

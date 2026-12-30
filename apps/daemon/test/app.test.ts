@@ -133,6 +133,23 @@ describe("private control API", () => {
     expect(body).not.toContain("sk-test-raw-canary-never-egress");
   });
 
+  test("sends summaries another Traicer process queued, when it's asked with the secret", async () => {
+    let asked = 0;
+    const app = createControlApp({
+      control: makeCaptureControl(),
+      controlToken: token,
+      databaseReady: () => true,
+      queueCounts: () => ({ committed: 0, pending: 0 }),
+      refreshSummaries: () => { asked += 1; },
+    });
+    const refresh = (headers: Record<string, string>) =>
+      app.request("http://127.0.0.1/v1/summaries/refresh", { headers, method: "POST" });
+    expect((await refresh({})).status).toBe(401);
+    expect(asked).toBe(0);
+    expect((await refresh({ authorization: `Bearer ${token}` })).status).toBe(202);
+    expect(asked).toBe(1);
+  });
+
   test("requires a reason and invokes trace deletion", async () => {
     const deleted: string[] = [];
     const app = createControlApp({

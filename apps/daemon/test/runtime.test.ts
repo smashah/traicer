@@ -274,6 +274,7 @@ describe("agent instructions", () => {
     if (!("privateKey" in recipient)) throw new Error("Expected an X25519 key pair");
     const work: { value: Record<string, unknown>[] } = { value: [] };
     const envelopes: string[] = [];
+    const sent: { readonly body: Record<string, unknown>; readonly path: string }[] = [];
     const runtime = createCaptureRuntime(
       {
         ...(agentInstructions ? { agentInstructions } : {}),
@@ -308,6 +309,7 @@ describe("agent instructions", () => {
         marketplaceFetch: async (request) => {
           if (request.url.endsWith("/v1/traicer/work")) return Response.json({ data: work.value });
           const body = await request.json() as { envelopeCiphertext?: string };
+          sent.push({ body, path: new URL(request.url).pathname });
           if (body.envelopeCiphertext) envelopes.push(body.envelopeCiphertext);
           return Response.json({ data: { id: "fixture", status: "ok" }, success: true });
         },
@@ -354,8 +356,49 @@ describe("agent instructions", () => {
       });
       return { capability, open };
     };
-    return { canonicalHash, deliverWith, objects, runtime, state };
+    return { canonicalHash, deliverWith, objects, runtime, sent, state, work };
   };
+
+  test("keeps imported chats apart, and only offers them to a buyer who said yes", async () => {
+    const { canonicalHash, runtime, sent, state, work } = await setup();
+    const live = state.committedManifests()[0]!;
+    // The app saves chats in its own process, then tells the recorder there is something new.
+    state.queueManifest(crypto.randomUUID(), {
+      ...live,
+      manifest: {
+        ...live.manifest,
+        canonicalHash: "e".repeat(64),
+        canonicalTraceSchema: "traice.otel-genai.trace/2",
+        ciphertextHash: "f".repeat(64),
+        clientManifestId: crypto.randomUUID(),
+        provenance: "imported_transcript",
+        schema: "traice.manifest/4",
+        tokenCountBasis: "reported",
+      },
+    } as Parameters<typeof state.queueManifest>[1]);
+    sent.length = 0;
+    runtime.refreshSummaries();
+    await runtime.scheduler.drain();
+    expect(state.counts()).toEqual({ committed: 2, pending: 0 });
+    const inventory = sent.find(({ body }) => Array.isArray(body.segments))?.body as {
+      segments: { filterDimensions: Record<string, unknown>; label: string }[];
+    };
+    expect(inventory.segments.map(({ filterDimensions }) => filterDimensions.provenance).sort()).toEqual([
+      ["imported_transcript"], ["provider_exchange"],
+    ]);
+
+    const chosen = async (rightsTerms: Record<string, unknown>): Promise<unknown> => {
+      work.value = [{ request: { id: "request", requestedTraceCount: 10, rightsTerms } }];
+      sent.length = 0;
+      await runtime.commitDataset("request");
+      return sent.find(({ body }) => Array.isArray(body.orderedManifestCommitments))?.body.orderedManifestCommitments;
+    };
+    for (const terms of [{}, { importedChats: "excluded" }, { importedChats: true }]) {
+      expect(await chosen(terms)).toEqual([canonicalHash]);
+    }
+    expect(await chosen({ importedChats: "included" })).toEqual([canonicalHash, "e".repeat(64)].sort());
+    state.close();
+  });
 
   test("delivers a recording without them unless the signed terms include them", async () => {
     const { canonicalHash, deliverWith, runtime, state } = await setup();
