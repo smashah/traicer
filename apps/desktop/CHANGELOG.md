@@ -12,6 +12,12 @@
 
 
 
+
+## 0.7.0
+<sub>2026-12-30</sub>
+
+- *(minor)* Version bump from group with `@traice-market/traicer` v0.7.0
+
 ## 0.6.0
 <sub>2026-12-28</sub>
 
