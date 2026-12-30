@@ -53,6 +53,8 @@ export interface RecorderConnection {
   readonly controlToken: string;
   /** Where a coding tool's calls go to be recorded. */
   readonly gatewayBaseUrl?: string;
+  /** For tools that can't be pointed at another address. It holds a password. */
+  readonly proxyUrl?: string;
 }
 
 /** Things only the desktop app can do. */

@@ -1,6 +1,6 @@
 import type { AppHost } from "./host";
 import type { BuyerRequest, RecorderStatus } from "./contract";
-import { type RecordedTool, recordingCommand } from "./recording-command";
+import { proxyCommand, type RecordedTool, recordingCommand } from "./recording-command";
 
 const record = (value: unknown): Readonly<Record<string, unknown>> =>
   value !== null && typeof value === "object" && !Array.isArray(value)
@@ -31,8 +31,12 @@ export const createRecorder = (host: AppHost, fetcher: typeof globalThis.fetch =
     agree: (requestId: string) => call("/v1/agreements/propose", "POST", { requestId }),
     chooseTraces: (requestId: string) => call("/v1/datasets/commit", "POST", { requestId }),
     /** A command to copy for one tool. It stops working after a day. */
-    command: async (tool: RecordedTool, projectScopeId: string): Promise<string> => {
-      const gatewayBaseUrl = (await host.recorder.connection())?.gatewayBaseUrl;
+    command: async (tool: RecordedTool | "other", projectScopeId: string): Promise<string> => {
+      const { gatewayBaseUrl, proxyUrl } = await host.recorder.connection() ?? {};
+      if (tool === "other") {
+        if (!proxyUrl) throw new Error("The recorder isn't running");
+        return proxyCommand(proxyUrl);
+      }
       if (!gatewayBaseUrl) throw new Error("The recorder isn't running");
       const { data } = await call("/v1/capture-routes", "POST", {
         captureRunId: crypto.randomUUID(),

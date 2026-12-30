@@ -7,6 +7,9 @@ Traicer is an operator preview. It requires Bun 1.3 or newer and scoped credenti
 ## Quick start
 
 ```sh
+# Open the app: find past AI chats, check them, and save the ones you pick:
+bunx @traice-market/traicer
+
 # Storage, account, recording rules and a test run, in one go:
 bunx @traice-market/traicer setup
 
@@ -22,6 +25,7 @@ Initialization is AI-provider agnostic: Traicer generates Anthropic and OpenAI a
 ## Commands
 
 ```text
+traicer [open] [--no-open]           Open the app: find, check and save past chats
 traicer setup [options]              Connect storage and an account, then start recording
 traicer init [options]               Create configuration and optional storage infrastructure
 traicer reset [--yes] [--state-store] Destroy managed storage and remove generated local state

@@ -1,6 +1,6 @@
 # Desktop app
 
-The Traicer desktop preview wraps the local Bun daemon in a Tauri shell. It owns native lifecycle, the tray, OS credential storage, current-user proxy CA trust, launch-at-login, and signed application updates.
+The desktop app shows the same interface as the `traicer` command, in a window of its own. The native part adds a menu, the operating system's password store, opening at sign-in, trust for the local proxy certificate, and signed updates.
 
 ## Download the correct package
 
@@ -19,48 +19,29 @@ The current installers are previews. macOS and Windows may show OS trust warning
 
 ## First run
 
-The setup form requires:
+Press **Find my chats**. The app walks through finding, choosing and checking past chats, then connecting storage, saving, and connecting a Traice account if you want one. Finding and checking need no storage and no account. [CLI reference](CLI.md#traicer-and-traicer-open) lists where Traicer looks and what it leaves out.
 
-- **Provider:** Anthropic Messages or OpenAI-compatible capture.
-- **Client label:** A local label such as `claude-code`, `codex`, or `opencode`.
-- **Marketplace API and credential:** The API URL is required, while the credential may be left empty during the local-first onboarding grace state.
-- **S3 endpoint, bucket, prefix, and region:** The dedicated seller-owned storage destination.
-- **Storage access key and secret:** Credentials scoped to the required bucket operations.
+Settings and keys from version 0.7 and earlier are kept and used as they are.
 
-With a credential, selecting **Connect account and start** registers the device and signed capture policy with Traice Market. Without one, **Start local-first capture** creates a local device identity, keeps safe manifests pending in the durable outbox, and strongly prompts account connection; the next credential-backed start reconciles that history idempotently. In both modes, secrets stay in the operating-system credential vault and the React webview receives only safe configuration and status.
+## Record a new session
 
-## Connect a coding client
+Open **Recording**, turn it on, choose your coding tool, then copy the command into a terminal in your project. The command works on this computer for a day, or until Traicer closes. It holds a capability, so treat it like a password: don't paste it into issues, screenshots or committed files. See [Client configuration](CLIENT_CONFIGURATION.md) for other ways to route a client.
 
-After startup, the **Live state** card shows:
+## While it runs
 
-- A fixed gateway URL for the selected provider. Use this as the provider base URL in a supported client.
-- An authenticated explicit-proxy URL. Use this only with a client that honours proxy configuration and after understanding the local CA flow.
+- Closing the window leaves Traicer recording. Choose **Quit Traicer** in its menu to stop. A recording that is being saved is given time to finish.
+- Pause and carry on recording from the menu or the Recording page.
+- **Settings** has opening at sign-in, which starts without showing a window, updates, and the proxy certificate.
+- If the app's own program crashes, it starts again, at most three times in five minutes.
 
-The URLs contain a local capability. Treat them like credentials: do not paste them into issues, screenshots, shared shell history, or committed configuration. See [Client configuration](CLIENT_CONFIGURATION.md) for routing options.
+## Local proxy certificate
 
-## Local proxy CA
+Traicer makes a private certificate for the exact provider addresses it supports. Trusting it adds it to the current user's trust store. It doesn't change system proxy settings, and most people don't need it. Turn trust off in Settings before uninstalling. Clients with certificate pinning may refuse it; use the command on the Recording page instead.
 
-Traicer can generate a private local CA and leaf certificates for the exact supported provider hosts. **Trust local proxy CA** adds that CA to the current user's trust store; it does not install a system-wide transparent redirector or silently change system proxy settings.
+## Local data
 
-Remove CA trust from Traicer before uninstalling if you enabled it. The daemon must be stopped before removal. Clients with certificate pinning or incompatible TLS behaviour may reject interception; use the fixed gateway instead.
+Secrets and settings live in the operating system's password store. The local database holds folder paths, dates, sizes and counts for the chats that were found, words you asked to have taken out, and the state of each saved trace. It holds no chat text.
 
-## Controls and seller work
+Opening a saved trace downloads it from your storage and unlocks it. The unlocked copy is kept compressed for up to seven days, at most 512 MiB in all, and **Settings** clears it sooner. **Download** writes an unlocked file to your downloads folder, so delete it when you've finished with it.
 
-The desktop app can:
-
-- Start, pause, resume, and stop capture.
-- Enable launch at login.
-- Show safe local trace summaries and request permanent deletion with a signed marketplace tombstone.
-- Lazily inspect one verified/decrypted trace and explicitly export JSON through the native save dialog. POSIX exports use mode `0600`; Windows exports inherit the ACL of the user-selected destination, so use a private user-profile directory for sensitive traces.
-- Fetch marketplace requests, commit an eligible local dataset, propose the exact signed agreement root, and prepare buyer-encrypted delivery after acceptance.
-- Check and install Tauri-signed updates for supported platforms.
-
-Deleting a trace removes seller-storage ciphertext, submits a signed tombstone, and then erases the local object reference. A seller action that commits or delivers a dataset is separate from passive capture and requires an explicit click.
-
-## Local data and diagnostics
-
-Configuration and secrets live in the operating-system credential vault. Operational state, encrypted-spool metadata, manifest outbox state, and safe trace lifecycle data live in the daemon's local SQLite database.
-
-Decrypted inspection data uses the same reader and lifecycle as the CLI cache, gzip-compressed, capped at 512 MiB by default, and removed after seven days. It is created only after **View** or **Export** selects a trace; the app never pre-downloads the inventory. Export opens the native save dialog before any download or decryption begins, and cancellation leaves no plaintext file behind. The detail pane and selected export destination may contain sensitive seller data.
-
-Diagnostics contain bounded status, counters, and version identifiers. They exclude trace bodies, credentials, object locators, local paths, and raw errors. Even so, review diagnostic output before sharing it and use private security reporting for suspected vulnerabilities.
+Deleting a saved trace removes it from your storage, along with any instruction files kept beside it, and takes its summary off Traice. The chat in your tool's own history isn't touched.

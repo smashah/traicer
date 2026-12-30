@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { recordingCommand, scopeFrom } from "../src/recording-command";
+import { proxyCommand, recordingCommand, scopeFrom } from "../src/recording-command";
 
 const route = { gatewayBaseUrl: "http://127.0.0.1:5000", token: "tok" };
 
@@ -12,6 +12,10 @@ describe("the command to copy for recording a tool", () => {
       .toBe(`codex -c 'openai_base_url="http://127.0.0.1:5000/openai/tok/v1"'`);
     expect(recordingCommand("claude-code", route, "win32"))
       .toBe("$env:ANTHROPIC_BASE_URL='http://127.0.0.1:5000/anthropic/tok'; claude");
+  });
+
+  test("sends any other tool through the proxy", () => {
+    expect(proxyCommand("http://traicer:cap@127.0.0.1:6000", "darwin")).toBe("HTTPS_PROXY='http://traicer:cap@127.0.0.1:6000' your-tool");
   });
 
   test("reaches the tool in one piece through a real shell", async () => {

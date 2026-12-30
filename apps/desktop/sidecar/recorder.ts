@@ -106,7 +106,7 @@ export const createRecorderProcess = (options: {
         firstLine(child.stdout),
         new Promise<string>((settle) => { timer = setTimeout(() => settle(""), START_TIMEOUT_MS); }),
       ]);
-      const ready = JSON.parse(line || "{}") as { readonly controlPort?: unknown; readonly gatewayPort?: unknown; readonly type?: unknown };
+      const ready = JSON.parse(line || "{}") as { readonly controlPort?: unknown; readonly gatewayPort?: unknown; readonly proxyPort?: unknown; readonly type?: unknown };
       if (ready.type !== "ready" || typeof ready.controlPort !== "number" || typeof ready.gatewayPort !== "number") {
         throw new Error("The recorder didn't start");
       }
@@ -116,6 +116,9 @@ export const createRecorderProcess = (options: {
           controlBaseUrl: `http://127.0.0.1:${ready.controlPort}`,
           controlToken,
           gatewayBaseUrl: `http://127.0.0.1:${ready.gatewayPort}`,
+          ...(typeof ready.proxyPort === "number"
+            ? { proxyUrl: `http://traicer:${computer.settings.capability}@127.0.0.1:${ready.proxyPort}` }
+            : {}),
         },
       };
     } catch (error) {

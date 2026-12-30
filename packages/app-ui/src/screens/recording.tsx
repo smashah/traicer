@@ -35,11 +35,12 @@ const TOOLS = [
   { label: "Claude Code", value: "claude-code" },
   { label: "Codex", value: "codex" },
   { label: "OpenCode", value: "opencode" },
+  { label: "Another tool", value: "other" },
 ] as const;
 
 /** For the desktop app, which has no `traicer` command to run. */
 function MadeCommands({ isOn }: { readonly isOn: boolean }) {
-  const [command, setCommand] = useState<{ readonly text: string; readonly tool: string }>();
+  const [command, setCommand] = useState<{ readonly isOther: boolean; readonly text: string; readonly tool: string }>();
   const { error, isBusy, run } = useAction();
   return (
     <Section description="Live recordings are worth more trust to a buyer than imported chats, because Traicer saw them happen. Choose your tool, then paste the command into a terminal in your project." title="Record a new session">
@@ -52,7 +53,7 @@ function MadeCommands({ isOn }: { readonly isOn: boolean }) {
               key={value}
               onClick={() => void run(async () => {
                 const made = await post<{ readonly command: string }>("/recorder/command", { tool: value });
-                setCommand({ text: made.command, tool: label });
+                setCommand({ isOther: value === "other", text: made.command, tool: label });
               })}
             >
               {label}
@@ -64,6 +65,7 @@ function MadeCommands({ isOn }: { readonly isOn: boolean }) {
         {isOn && command ? (
           <div className="commands" role="status">
             <div><span>{command.tool}</span><Command text={command.text} /></div>
+            {command.isOther ? <p className="hint">Put your tool's own command at the end. It only works if you trust Traicer's certificate in <a className="text-link" href="#/settings">Settings</a>, and not every tool allows it.</p> : null}
             <p className="hint">This works on this computer for one day, or until Traicer closes. Make a new one after that. Don't share it.</p>
           </div>
         ) : null}

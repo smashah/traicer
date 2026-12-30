@@ -524,7 +524,7 @@ export const startLocalApp = (options: LocalAppOptions) => {
   });
 
   app.post("/api/recorder/command", async (context) => {
-    const tool = oneOf((await readBody(context.req.raw)).tool, RECORDED_TOOLS);
+    const tool = oneOf((await readBody(context.req.raw)).tool, [...RECORDED_TOOLS, "other"] as const);
     if (!host.desktop || !tool) throw new AppProblem("invalid", "Traicer can't do that.");
     const { secrets } = await connectedComputer();
     return context.json({

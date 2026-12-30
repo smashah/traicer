@@ -6,7 +6,7 @@ Traicer captures only traffic that a seller deliberately routes through a loopba
 
 The fixed gateway is the preferred connection mode. It accepts configured Anthropic and OpenAI routes, requires a short-lived capability embedded in the URL, and forwards only supported provider paths.
 
-1. Start Traicer and copy the **Gateway** URL shown by the desktop app.
+1. In the desktop app, open **Recording**, turn it on, and choose your tool. The command it makes contains the gateway URL. With the CLI, run `traicer urls --reveal`.
 2. Set that value as the provider base URL in the coding client.
 3. Keep the normal Anthropic or OpenAI API key configured in the client. Traicer forwards safe authentication headers to the original provider and does not act as the provider account. Codex can use either an OpenAI API key or its ChatGPT login; see [Codex sign-in](#codex-sign-in).
 4. Send a successful request to a supported path, then check **Local trace lifecycle** in Traicer.
@@ -23,7 +23,7 @@ OpenAI-compatible clients use different setting names. Configure the full displa
 
 ## Explicit HTTP/HTTPS proxy
 
-The desktop app can also show an authenticated URL shaped like:
+In the desktop app, choose **Another tool** on the Recording page to get an authenticated URL shaped like:
 
 ```text
 http://traicer:<local-capability>@127.0.0.1:<random-port>

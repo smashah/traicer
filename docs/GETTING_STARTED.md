@@ -13,20 +13,23 @@ You need:
 
 ## Choose the desktop app or CLI
 
-Use the desktop app for the first setup. It stores secrets in the operating-system credential vault and shows copyable fixed-gateway and explicit-proxy URLs after startup.
+Both open the same app, which finds the AI chats already on your computer and walks you through checking and saving them. The desktop version keeps secrets in the operating-system credential vault and needs nothing else installed.
 
-Use the CLI for file-based configuration, automated initialization, Alchemy storage scaffolding, or command-driven service discovery.
+Use the CLI for recording with `traicer run`, file-based configuration, automated initialization, Alchemy storage scaffolding, or command-driven service discovery.
 
 ## Desktop path
 
 1. Download the package for your operating system from the [latest GitHub release](https://github.com/smashah/traicer/releases/latest). Use the Apple Silicon DMG for M-series Macs, the Intel DMG for Intel Macs, the setup EXE or MSI for Windows, and the DEB for Debian or Ubuntu.
 2. Compare the package SHA-256 digest with the matching checksum file on the release. The installers are previews and may trigger Gatekeeper or SmartScreen because production OS signing and Apple notarisation are not configured yet.
-3. Open Traicer and enter the provider, S3 endpoint, bucket, prefix, signing region, and scoped storage credentials. Add a marketplace credential when you want immediate marketplace reconciliation; leave it empty for local-first capture.
-4. Select **Authorise device and start** when a marketplace credential is configured. Otherwise, select **Start local-first capture**. Both paths check the bucket with a write/head/read/delete probe, run a synthetic privacy-pipeline dry run, and start the loopback daemon only after those checks pass. The authorised path also registers the device and signed capture policy; the local-first path retains signed manifests in the durable local outbox for later reconciliation.
-5. Copy the displayed gateway URL and configure the AI client using [Client configuration](CLIENT_CONFIGURATION.md).
-6. Send a successful request to a supported capture path. The **Local trace lifecycle** section should show a new safe trace summary after the request finishes.
+3. Open Traicer and press **Find my chats**. It looks through the history that Claude Code, Codex and OpenCode keep on this computer. Nothing is sent anywhere.
+4. Choose what you might sell. Leave out any project that belongs to an employer or a client.
+5. Check the chats before and after. Traicer marks the ones to read first. Add any names or words it should also take out.
+6. Connect a storage bucket you own. Traicer tests the key with a write, a read and a delete before keeping it.
+7. Confirm that you're allowed to sell the work, then save. Connecting a Traice account is the last step, and you can skip it.
 
 ## CLI path
+
+`bunx @traice-market/traicer` opens the same app in your browser. The steps below are for recording new sessions from a terminal.
 
 The quickest way is `bunx @traice-market/traicer setup`, which does everything below in one go. See the [CLI reference](CLI.md#traicer-setup). To do each part yourself:
 

@@ -30,6 +30,12 @@ export const recordingCommand = (
   }), "opencode");
 };
 
+/** For any other tool. It needs Traicer's certificate to be trusted, and a tool that follows this setting. */
+export const proxyCommand = (proxyUrl: string, system: NodeJS.Platform = process.platform): string =>
+  system === "win32"
+    ? `$env:HTTPS_PROXY=${quote(proxyUrl, system)}; your-tool`
+    : `HTTPS_PROXY=${quote(proxyUrl, system)} your-tool`;
+
 /** One lasting name for everything recorded from this computer's desktop app. It says nothing about the computer. */
 export const scopeFrom = (vaultKey: string): string => {
   const hex = createHash("sha256").update(`traicer.desktop-scope/1\n${vaultKey}`).digest("hex");
