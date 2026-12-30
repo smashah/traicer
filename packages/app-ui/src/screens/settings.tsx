@@ -100,7 +100,9 @@ export function SettingsPanel() {
             <p>Saved traces you opened are kept unlocked for up to seven days, so they open faster.<br /><span className="hint">{plural(cache.entries, "trace")}, {size(cache.bytes)}</span></p>
             <Button disabled={cache.entries === 0} isBusy={isBusy} onClick={() => void change("/settings", { clearCache: true })}>Clear now</Button>
           </div>
-          <p className="hint">Traicer {version}. Its settings are in <code>{folderPath(folder)}</code>. Keep that folder: without it, your saved traces can't be unlocked. <OutsideLink name="docs">Read the guide</OutsideLink></p>
+          <p className="hint">Traicer {version}. {desktop
+            ? <>Its keys are in this computer's password store, and its list of traces is in <code>{folderPath(folder)}</code>. Keep both: without them, your saved traces can't be unlocked.</>
+            : <>Its settings are in <code>{folderPath(folder)}</code>. Keep that folder: without it, your saved traces can't be unlocked.</>} <OutsideLink name="docs">Read the guide</OutsideLink></p>
         </div>
       </Section>
     </div>

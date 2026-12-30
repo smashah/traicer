@@ -196,7 +196,7 @@ export interface Problem {
 export const LINKS = {
   amazonKeys: "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html",
   chatGptExport: "https://help.openai.com/en/articles/7260999-how-do-i-export-my-chatgpt-history-and-data",
-  claudeExport: "https://support.claude.com/en/articles/9450526-how-can-i-export-my-claude-data",
+  claudeExport: "https://support.claude.com/en/articles/9450526-export-your-claude-data",
   cloudflareBucket: "https://dash.cloudflare.com/?to=/:account/r2/new",
   cloudflareKeys: "https://dash.cloudflare.com/?to=/:account/r2/api-tokens",
   docs: "https://traice.market/docs/traicer",
