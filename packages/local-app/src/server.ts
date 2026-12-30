@@ -22,6 +22,7 @@ import {
 import { agreeRecordingRules, readSetupProgress } from "./device-connection";
 import type { AppHost, Computer } from "./host";
 import { createRecorder } from "./recorder";
+import { RECORDED_TOOLS, scopeFrom } from "./recording-command";
 import { createSaver, sendSummaries } from "./saver";
 import { createSignIn, RETURN_PATH, SignInProblem } from "./sign-in";
 import { checkStorage, parseStorageDetails, StorageProblem } from "./storage-details";
@@ -520,6 +521,15 @@ export const startLocalApp = (options: LocalAppOptions) => {
     if (!name) throw new AppProblem("invalid", "Traicer can't do that.");
     await orUnavailable(Promise.resolve(actions[name]()), "The recorder didn't answer. Try again in a moment.");
     return context.json(await recorder.status());
+  });
+
+  app.post("/api/recorder/command", async (context) => {
+    const tool = oneOf((await readBody(context.req.raw)).tool, RECORDED_TOOLS);
+    if (!host.desktop || !tool) throw new AppProblem("invalid", "Traicer can't do that.");
+    const { secrets } = await connectedComputer();
+    return context.json({
+      command: await orUnavailable(recorder.command(tool, scopeFrom(secrets.vaultKey)), "Turn recording on first, then try again."),
+    });
   });
 
   app.get("/api/requests", async (context) =>

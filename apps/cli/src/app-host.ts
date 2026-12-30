@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import type { AppHost, ComputerSecrets } from "@traice/local-app";
+import { openInBrowser } from "@traice/local-app/open-browser";
 
 import {
   readTraicerConfig,
@@ -12,7 +13,7 @@ import { locateDaemon } from "./daemon-locator";
 import { waitForDaemonStop } from "./lifecycle";
 import { hasLocalSecret, saveLocalSecrets } from "./local-secrets";
 import { encryptWithVarlock, readExistingScaffold, upgradeManagedSecretSchema, varlockCommand } from "./scaffold";
-import { openInBrowser, saveStorage } from "./setup";
+import { saveStorage } from "./setup";
 
 const SECRETS_COMMAND = "__app-secrets";
 

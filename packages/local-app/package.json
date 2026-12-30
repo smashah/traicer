@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./cloudflare": "./src/cloudflare.ts",
     "./contract": "./src/contract.ts",
+    "./open-browser": "./src/open-browser.ts",
     "./device-connection": "./src/device-connection.ts",
     "./storage-details": "./src/storage-details.ts"
   },

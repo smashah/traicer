@@ -31,8 +31,49 @@ function Command({ text }: { readonly text: string }) {
   );
 }
 
+const TOOLS = [
+  { label: "Claude Code", value: "claude-code" },
+  { label: "Codex", value: "codex" },
+  { label: "OpenCode", value: "opencode" },
+] as const;
+
+/** For the desktop app, which has no `traicer` command to run. */
+function MadeCommands({ isOn }: { readonly isOn: boolean }) {
+  const [command, setCommand] = useState<{ readonly text: string; readonly tool: string }>();
+  const { error, isBusy, run } = useAction();
+  return (
+    <Section description="Live recordings are worth more trust to a buyer than imported chats, because Traicer saw them happen. Choose your tool, then paste the command into a terminal in your project." title="Record a new session">
+      <div className="stack">
+        <div className="buttons">
+          {TOOLS.map(({ label, value }) => (
+            <Button
+              disabled={!isOn}
+              isBusy={isBusy}
+              key={value}
+              onClick={() => void run(async () => {
+                const made = await post<{ readonly command: string }>("/recorder/command", { tool: value });
+                setCommand({ text: made.command, tool: label });
+              })}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+        <Problem>{error}</Problem>
+        {isOn ? null : <p className="hint">Turn recording on first.</p>}
+        {isOn && command ? (
+          <div className="commands" role="status">
+            <div><span>{command.tool}</span><Command text={command.text} /></div>
+            <p className="hint">This works on this computer for one day, or until Traicer closes. Make a new one after that. Don't share it.</p>
+          </div>
+        ) : null}
+      </div>
+    </Section>
+  );
+}
+
 export function RecordingPanel() {
-  const { data: { recorder, storage, traces } } = useOverview();
+  const { data: { isDesktop, recorder, storage, traces } } = useOverview();
   const { error, isBusy, run } = useAction();
   const act = (action: string) => void run(() => post("/recorder", { action }));
   if (!storage.isConnected) {
@@ -60,11 +101,11 @@ export function RecordingPanel() {
         </div>
         <Problem>{error}</Problem>
       </Section>
-      <Section description="Live recordings are worth more trust to a buyer than imported chats, because Traicer saw them happen. Start your tool with one of these in a terminal." title="Record a new session">
+      {isDesktop ? <MadeCommands isOn={recorder.state === "on"} /> : <Section description="Live recordings are worth more trust to a buyer than imported chats, because Traicer saw them happen. Start your tool with one of these in a terminal." title="Record a new session">
         <div className="commands">
           {COMMANDS.map(({ label, text }) => <div key={text}><span>{label}</span><Command text={text} /></div>)}
         </div>
-      </Section>
+      </Section>}
     </div>
   );
 }

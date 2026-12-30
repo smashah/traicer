@@ -3,9 +3,9 @@ import { dirname, resolve } from "node:path";
 
 import { assets } from "@traice/app-ui/assets";
 import { startLocalApp } from "@traice/local-app";
+import { openInBrowser } from "@traice/local-app/open-browser";
 
 import { cleanEnvironment, createFileHost } from "./app-host";
-import { openInBrowser } from "./setup";
 
 const DESCRIPTOR = ".app.json";
 const DESCRIPTOR_SCHEMA = "traicer.app/1";

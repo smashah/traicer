@@ -51,6 +51,8 @@ export interface Computer {
 export interface RecorderConnection {
   readonly controlBaseUrl: string;
   readonly controlToken: string;
+  /** Where a coding tool's calls go to be recorded. */
+  readonly gatewayBaseUrl?: string;
 }
 
 /** Things only the desktop app can do. */

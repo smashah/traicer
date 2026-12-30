@@ -79,6 +79,7 @@ export interface AppOverview {
     readonly total: number;
   };
   readonly check: CheckStatus;
+  /** The desktop app has no `traicer` command, so it makes one to copy instead. */
   readonly isDesktop: boolean;
   /** True once the person has been through, or left, the first-run steps. */
   readonly isWelcomed: boolean;

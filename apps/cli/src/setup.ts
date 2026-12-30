@@ -10,6 +10,7 @@ import {
 import { hasLocalSecret, saveLocalSecrets } from "./local-secrets";
 import { createScaffold, encryptWithVarlock, readExistingScaffold } from "./scaffold";
 import { openSetupPage, type SetupPage } from "./setup-page";
+import { openInBrowser } from "@traice/local-app/open-browser";
 import { checkStorage, parseStorageDetails, type StorageDetails } from "@traice/local-app/storage-details";
 
 const STORAGE_WAIT_MS = 30 * 60_000;
@@ -37,17 +38,6 @@ export interface SetupOutcome {
 }
 
 const say = (line: string): void => console.log(line);
-
-export const openInBrowser = (url: string): void => {
-  const command = process.platform === "darwin"
-    ? ["open", url]
-    : process.platform === "win32" ? ["rundll32", "url.dll,FileProtocolHandler", url] : ["xdg-open", url];
-  try {
-    Bun.spawn(command, { stderr: "ignore", stdin: "ignore", stdout: "ignore" }).unref();
-  } catch {
-    // The address is printed as well, so a missing opener isn't a failure.
-  }
-};
 
 /** For a computer with no browser: the same values, from the shell that runs setup. */
 const storageFromEnvironment = (environment: NodeJS.ProcessEnv): StorageDetails | undefined => {
