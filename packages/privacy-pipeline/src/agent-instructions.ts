@@ -22,7 +22,15 @@ export interface SplitRequest {
   readonly request: unknown;
 }
 
-export const splitAgentInstructions = (request: unknown): SplitRequest => {
+export interface InstructionSplitter {
+  /** Cuts instruction text out of a value, leaving numbered markers. */
+  readonly split: (value: unknown) => unknown;
+  /** Position N holds the text behind marker N. */
+  readonly texts: () => readonly string[];
+}
+
+/** One splitter covers one trace, so the same file gets the same marker each time. */
+export const createInstructionSplitter = (): InstructionSplitter => {
   const markers = new Map<string, string>();
   const hold = (text: string): string => {
     const known = markers.get(text);
@@ -45,7 +53,11 @@ export const splitAgentInstructions = (request: unknown): SplitRequest => {
     }
     return value;
   };
-  const split = walk(request);
-  // Position N holds the text behind marker N.
-  return { instructions: [...markers.keys()], request: split };
+  return { split: walk, texts: () => [...markers.keys()] };
+};
+
+export const splitAgentInstructions = (request: unknown): SplitRequest => {
+  const splitter = createInstructionSplitter();
+  const split = splitter.split(request);
+  return { instructions: splitter.texts(), request: split };
 };

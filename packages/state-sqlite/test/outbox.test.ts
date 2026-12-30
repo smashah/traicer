@@ -111,7 +111,7 @@ describe("durable manifest outbox", () => {
           "SELECT count(*) AS count FROM __drizzle_migrations"
         )
         .get()?.count
-    ).toBe(3);
+    ).toBe(4);
     verified.close();
   });
 

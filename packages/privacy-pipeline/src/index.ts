@@ -1,6 +1,7 @@
 import {
   CANONICAL_TRACE_SCHEMA,
   DETECTOR_VERSION,
+  IMPORTED_TRACE_SCHEMA,
   OTEL_GENAI_SEMCONV_COMMIT,
   OTEL_GENAI_PIPELINE_VERSION,
   OTEL_GENAI_SCHEMA_URL,
@@ -11,11 +12,13 @@ import {
   type GenAiOutputMessage,
   type GenAiSpanAttributes,
   type GenAiToolDefinition,
+  type HistorySource,
+  type ImportedChat,
   type ObservedProviderExchange,
   type RedactionReport,
 } from "@traice/domain";
 
-import { splitAgentInstructions } from "./agent-instructions";
+import { createInstructionSplitter, splitAgentInstructions } from "./agent-instructions";
 
 const encoder = new TextEncoder();
 
@@ -120,24 +123,34 @@ const increment = (counts: Record<string, number>, category: string): string => 
   return `<REDACTED:${category}:${next}>`;
 };
 
-const redactString = (value: string, counts: Record<string, number>): string => {
+type RemoveChosenText = (value: string, counts: Record<string, number>) => string;
+
+const redactString = (
+  value: string,
+  counts: Record<string, number>,
+  removeChosen?: RemoveChosenText
+): string => {
   let redacted = value;
   for (const detector of detectors) {
-    redacted = redacted.replace(detector.pattern, (...match: string[]) => {
+    redacted = redacted.replace(detector.pattern, (...found: unknown[]) => {
+      // After the groups come the position and the whole text. Read as a group, the
+      // position would be written into the trace beside the marker.
+      const match = found.slice(0, found.findIndex((item) => typeof item === "number")) as string[];
       const marker = increment(counts, detector.category);
       return detector.replace?.(match, marker) ?? marker;
     });
   }
-  return redacted;
+  return removeChosen ? removeChosen(redacted, counts) : redacted;
 };
 
 const redactUnknown = (
   value: unknown,
   counts: Record<string, number>,
-  seen: WeakSet<object>
+  seen: WeakSet<object>,
+  removeChosen?: RemoveChosenText
 ): unknown => {
   if (typeof value === "string") {
-    return redactString(value, counts);
+    return redactString(value, counts, removeChosen);
   }
   if (value === null || typeof value === "boolean") {
     return value;
@@ -153,7 +166,7 @@ const redactUnknown = (
       throw new Error("Cyclic provider payload");
     }
     seen.add(value);
-    const result = value.map((item) => redactUnknown(item, counts, seen));
+    const result = value.map((item) => redactUnknown(item, counts, seen, removeChosen));
     seen.delete(value);
     return result;
   }
@@ -163,10 +176,11 @@ const redactUnknown = (
     }
     seen.add(value);
     const result: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value)) {
-      if (isForbiddenKey(key)) result[key] = increment(counts, "SECRET_FIELD");
-      else if (clientIdentifierKeys.has(key)) result[key] = increment(counts, "CLIENT_IDENTIFIER");
-      else result[key] = redactUnknown(item, counts, seen);
+    for (const [name, item] of Object.entries(value)) {
+      const key = removeChosen ? removeChosen(name, counts) : name;
+      if (isForbiddenKey(name)) result[key] = increment(counts, "SECRET_FIELD");
+      else if (clientIdentifierKeys.has(name)) result[key] = increment(counts, "CLIENT_IDENTIFIER");
+      else result[key] = redactUnknown(item, counts, seen, removeChosen);
     }
     seen.delete(value);
     return result;
@@ -564,6 +578,157 @@ export const redactExchange = (
         providerResponse: { body: response, statusCode: observed.responseStatus },
         redaction: report,
         traceId: observed.traceId,
+      },
+    },
+  };
+};
+
+/** The name each history source gets in traces and summaries. */
+export const HISTORY_ADAPTERS = {
+  chatgpt: "chatgpt-export/1",
+  claude: "claude-export/1",
+  "claude-code": "claude-code-history/1",
+  codex: "codex-history/1",
+  opencode: "opencode-history/1",
+} as const satisfies Record<HistorySource, string>;
+
+const markerPattern = /(<(?:REDACTED|WITHHELD):[A-Z_]+(?::\d+)?>)/;
+const MINIMUM_CHOSEN_LENGTH = 2;
+
+/**
+ * Removes words the person picked, in any letter case. It runs after the
+ * detectors: cutting a word out of the middle of a key first would hide the key
+ * from them and leave the rest of it behind.
+ */
+const chosenTextRemover = (words: readonly string[]): RemoveChosenText | undefined => {
+  const chosen = [...new Set(words.map((word) => word.trim()).filter((word) => word.length >= MINIMUM_CHOSEN_LENGTH))]
+    .sort((left, right) => right.length - left.length)
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (chosen.length === 0) return undefined;
+  const pattern = new RegExp(chosen.join("|"), "gi");
+  return (value, counts) =>
+    value
+      .split(markerPattern)
+      .map((piece, index) => index % 2 === 1 ? piece : piece.replace(pattern, () => increment(counts, "CHOSEN_TEXT")))
+      .join("");
+};
+
+export interface RedactedMessage {
+  readonly message: GenAiInputMessage;
+  /** What this one message lost, by kind. */
+  readonly removed: Readonly<Record<string, number>>;
+}
+
+export interface ChatRedactor {
+  readonly agentInstructions: () => readonly string[];
+  readonly counts: () => Readonly<Record<string, number>>;
+  readonly holdBack: (text: string) => void;
+  readonly redact: (message: GenAiInputMessage) => RedactedMessage;
+}
+
+/** Works through a chat one message at a time, so a preview shows exactly what would be saved. */
+export const createChatRedactor = (removeText: readonly string[] = []): ChatRedactor => {
+  const counts: Record<string, number> = {};
+  const removeChosen = chosenTextRemover(removeText);
+  const splitter = createInstructionSplitter();
+  const held = new Set<string>();
+  return {
+    agentInstructions: () => [...new Set([...splitter.texts(), ...held])],
+    counts: () => ({ ...counts }),
+    holdBack: (text) => {
+      held.add(redactString(text, counts, removeChosen));
+    },
+    redact: (message) => {
+      const before = { ...counts };
+      const heldBefore = splitter.texts().length;
+      const redacted = splitter.split(
+        redactUnknown(message, counts, new WeakSet(), removeChosen)
+      ) as GenAiInputMessage;
+      const heldBack = splitter.texts().length - heldBefore;
+      return {
+        message: redacted,
+        removed: {
+          ...Object.fromEntries(
+            Object.entries(counts)
+              .map(([kind, count]) => [kind, count - (before[kind] ?? 0)] as const)
+              .filter(([, count]) => count > 0)
+          ),
+          ...(heldBack > 0 ? { AGENT_INSTRUCTIONS: heldBack } : {}),
+        },
+      };
+    },
+  };
+};
+
+export interface RedactChatOptions {
+  /** Called between messages, so a long chat doesn't freeze whatever else is running. */
+  readonly pause?: () => Promise<void> | void;
+  /** Extra words the person wants gone. */
+  readonly removeText?: readonly string[];
+}
+
+export const redactImportedChat = async (
+  chat: ImportedChat,
+  policy: CapturePolicyV1,
+  options: RedactChatOptions = {}
+): Promise<{
+  readonly agentInstructions: readonly string[];
+  readonly report: RedactionReport;
+  readonly trace: CanonicalTrace;
+}> => {
+  if (policy.pipelineVersion !== OTEL_GENAI_PIPELINE_VERSION) {
+    throw new Error(`Capture policy has unsupported pipeline marker: ${policy.pipelineVersion}`);
+  }
+  if (chat.messages.length === 0) throw new Error("An imported chat needs at least one message");
+  const redactor = createChatRedactor(options.removeText);
+  const messages: GenAiInputMessage[] = [];
+  for (const message of chat.messages) {
+    messages.push(redactor.redact(message).message);
+    await options.pause?.();
+  }
+  for (const text of chat.instructions) {
+    redactor.holdBack(text);
+    await options.pause?.();
+  }
+  const report: RedactionReport = {
+    detectorVersion: DETECTOR_VERSION,
+    profile: policy.redactionProfile,
+    replacements: redactor.counts(),
+  };
+  return {
+    agentInstructions: redactor.agentInstructions(),
+    report,
+    trace: {
+      schema: IMPORTED_TRACE_SCHEMA,
+      schemaUrl: OTEL_GENAI_SCHEMA_URL,
+      semconvCommit: OTEL_GENAI_SEMCONV_COMMIT,
+      span: {
+        attributes: {
+          "gen_ai.input.messages": messages,
+          "gen_ai.operation.name": "chat",
+          "gen_ai.provider.name": chat.provider,
+          "gen_ai.request.model": chat.model,
+          "gen_ai.usage.input_tokens": chat.usage.inputTokens,
+          "gen_ai.usage.output_tokens": chat.usage.outputTokens,
+        },
+        kind: "CLIENT",
+        name: `chat ${chat.model}`,
+      },
+      traice: {
+        adapter: HISTORY_ADAPTERS[chat.source],
+        capturedAt: chat.endedAt,
+        client: chat.source,
+        pipelineVersion: OTEL_GENAI_PIPELINE_VERSION,
+        provenance: "imported_transcript",
+        redaction: report,
+        traceId: chat.traceId,
+        transcript: {
+          endedAt: chat.endedAt,
+          messageCount: messages.length,
+          picturesLeftOut: chat.picturesLeftOut,
+          startedAt: chat.startedAt,
+          tokenCountBasis: chat.tokenCountBasis,
+        },
       },
     },
   };

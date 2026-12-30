@@ -2,11 +2,14 @@ import { bytesToBase64Url, sha256Hex, signBytes } from "@traice/crypto";
 import { createMarketplaceClient, type MarketplaceFetch } from "@traice/marketplace-client";
 import { canonicalBytes } from "@traice/privacy-pipeline";
 
-import type { TraicerConfig } from "./config";
+import type { ComputerSettings } from "./host";
 
 const CLIENT_ID = "traicer-cli";
 const REDACTION_PROFILE = "strict-default";
 const CHATGPT_CODEX = "https://chatgpt.com/backend-api/codex/responses";
+
+/** The part of the settings needed to talk to Traice about this computer. */
+export type ConnectionSettings = Pick<ComputerSettings, "capture" | "device" | "marketplace">;
 
 export interface DeviceRequest {
   readonly credential: string;
@@ -23,10 +26,10 @@ export interface ConnectionDependencies {
   readonly sleep?: (milliseconds: number) => Promise<void>;
 }
 
-const send = (dependencies: ConnectionDependencies): MarketplaceFetch =>
+export const send = (dependencies: ConnectionDependencies): MarketplaceFetch =>
   dependencies.fetch ?? ((request) => globalThis.fetch(request));
 
-const endpoint = (apiBaseUrl: string, path: string): URL => {
+export const traicerEndpoint = (apiBaseUrl: string, path: string): URL => {
   const base = new URL(apiBaseUrl);
   if (base.protocol !== "https:" && base.hostname !== "127.0.0.1" && base.hostname !== "localhost") {
     throw new Error("The Traice address must start with https://");
@@ -34,31 +37,36 @@ const endpoint = (apiBaseUrl: string, path: string): URL => {
   return new URL(`/api/v1/traicer${path}`, base);
 };
 
-const postJson = (url: URL, body: unknown): Request => new Request(url, {
+export const postJson = (url: URL, body: unknown): Request => new Request(url, {
   body: JSON.stringify(body),
   headers: { "content-type": "application/json" },
   method: "POST",
 });
 
-const randomToken = (bytes: number): string =>
+export const randomToken = (bytes: number): string =>
   bytesToBase64Url(crypto.getRandomValues(new Uint8Array(bytes)));
 
-const text = (value: unknown): string | undefined =>
+export const text = (value: unknown): string | undefined =>
   typeof value === "string" && value.length > 0 ? value : undefined;
+
+/** The access key is made on this computer. Traice only ever stores its hash. */
+export const createCredential = (): { readonly credential: string; readonly prefix: string } => {
+  const prefix = randomToken(6);
+  return { credential: `trc_${prefix}_${randomToken(32)}`, prefix };
+};
 
 /**
  * Asks Traice for a code the person approves in their browser. The access key is
  * made here, and only its hash is sent until they do.
  */
 export const requestDevice = async (
-  config: TraicerConfig,
+  config: ConnectionSettings,
   computer: { readonly name: string; readonly system: string; readonly version: string },
   dependencies: ConnectionDependencies = {}
 ): Promise<DeviceRequest> => {
-  const prefix = randomToken(6);
-  const credential = `trc_${prefix}_${randomToken(32)}`;
+  const { credential, prefix } = createCredential();
   const response = await send(dependencies)(postJson(
-    endpoint(config.marketplace.apiBaseUrl, "/device-authorizations"),
+    traicerEndpoint(config.marketplace.apiBaseUrl, "/device-authorizations"),
     {
       client_id: CLIENT_ID,
       credential: { token_hash: await sha256Hex(credential), token_prefix: prefix },
@@ -94,7 +102,7 @@ export const requestDevice = async (
 
 /** Waits for the person to approve. Returns the ID Traice gave this computer. */
 export const waitForApproval = async (
-  config: TraicerConfig,
+  config: ConnectionSettings,
   request: DeviceRequest,
   dependencies: ConnectionDependencies = {}
 ): Promise<string> => {
@@ -105,7 +113,7 @@ export const waitForApproval = async (
     // Asking exactly on the interval can land a moment early and be told to slow down.
     await sleep(intervalMs + 250);
     const response = await send(dependencies)(postJson(
-      endpoint(config.marketplace.apiBaseUrl, "/device-authorizations/token"),
+      traicerEndpoint(config.marketplace.apiBaseUrl, "/device-authorizations/token"),
       {
         client_id: CLIENT_ID,
         credential: request.credential,
@@ -129,7 +137,7 @@ export const waitForApproval = async (
 };
 
 /** Every address Traicer records from. Codex on a ChatGPT login uses its own. */
-export const recordedEndpoints = (config: TraicerConfig): string[] => {
+export const recordedEndpoints = (config: ConnectionSettings): string[] => {
   const endpoints = config.capture.adapters.flatMap(({ allowedPaths, upstreamOrigin }) =>
     allowedPaths.map((path) => `${upstreamOrigin}${path}`)
   );
@@ -143,7 +151,7 @@ export const recordedEndpoints = (config: TraicerConfig): string[] => {
  * set, and replacing it stops its other computers, so matching rules are reused.
  */
 export const agreeRecordingRules = async (
-  config: TraicerConfig,
+  config: ConnectionSettings,
   secrets: { readonly credential: string; readonly signingPrivateKey: string },
   dependencies: ConnectionDependencies = {}
 ): Promise<{ readonly capturePolicyId: string; readonly policyVersion: string }> => {
@@ -191,7 +199,7 @@ export const readSetupProgress = async (
   credential: string,
   dependencies: ConnectionDependencies = {}
 ): Promise<SetupProgress | undefined> => {
-  const response = await send(dependencies)(new Request(endpoint(apiBaseUrl, "/setup"), {
+  const response = await send(dependencies)(new Request(traicerEndpoint(apiBaseUrl, "/setup"), {
     headers: { authorization: `Bearer ${credential}` },
   })).catch(() => undefined);
   if (!response?.ok) return undefined;

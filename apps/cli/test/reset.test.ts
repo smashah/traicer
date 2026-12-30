@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { expect, test } from "bun:test";
 
-import { parseCloudflareAccountId } from "../src/cloudflare";
+import { parseCloudflareAccountId } from "@traice/local-app/cloudflare";
 import { createScaffold } from "../src/scaffold";
 
 const exists = (path: string) => access(path).then(() => true, () => false);

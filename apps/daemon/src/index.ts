@@ -10,6 +10,8 @@ import { createCaptureRuntime } from "./runtime";
 import { startForwardProxy } from "./forward-proxy";
 import { removeRuntimeDescriptor, writeRuntimeDescriptor } from "./runtime-descriptor";
 
+const RECONCILE_WAIT_MS = 8_000;
+
 const readBootstrap = async () => {
   const text = (await Bun.stdin.text()).trim();
   return Schema.decodeUnknownSync(Bootstrap)(JSON.parse(text));
@@ -77,6 +79,7 @@ const controlApp = createControlApp({
         onPause: runtime.pauseCapture,
         onResume: runtime.resumeCapture,
         proposeAgreement: runtime.proposeAgreement,
+        refreshSummaries: runtime.refreshSummaries,
         prepareDelivery: runtime.prepareDelivery,
         readTrace: runtime.readTrace,
         traceCacheStats: runtime.traceCacheStats,
@@ -91,7 +94,12 @@ const controlApp = createControlApp({
 
 if (runtime) {
   await runtime.initialize();
-  await runtime.reconcile().catch(() => undefined);
+  // Thousands of summaries can be waiting after an import. Don't hold up recording
+  // for them: whoever started this service only waits half a minute.
+  await Promise.race([
+    runtime.reconcile().then(runtime.publishInventory).catch(() => undefined),
+    Bun.sleep(RECONCILE_WAIT_MS),
+  ]);
   await runtime.cleanupExpiredDeliveries();
 }
 
@@ -113,16 +121,19 @@ const controlServer = Bun.serve({
 const gatewayServer = runtime
   ? Bun.serve({ fetch: runtime.gateway.fetch, hostname: "127.0.0.1", port: 0 })
   : undefined;
-const legacyCapture = bootstrap.capture && "proxyTls" in bootstrap.capture ? bootstrap.capture : undefined;
-const forwardProxy = runtime && legacyCapture?.proxyTls
+const { capture } = bootstrap;
+const proxyToken = capture && ("adapterCapability" in capture ? capture.adapterCapability : capture.legacyAdapterCapability);
+const forwardProxy = runtime && capture?.proxyTls && proxyToken
   ? await startForwardProxy({
-      allowedPaths: legacyCapture.policy.allowedPaths,
-      certificatePem: legacyCapture.proxyTls.certificatePem,
+      allowedPaths: "adapters" in capture
+        ? capture.adapters.flatMap((adapter) => adapter.allowedPaths)
+        : capture.policy.allowedPaths,
+      certificatePem: capture.proxyTls.certificatePem,
       gatewayFetch: runtime.gateway.fetch,
       onPinningFailure: () => state.recordEvent("proxy.pinning_detected", { captureSkipped: true }),
-      privateKeyPem: legacyCapture.proxyTls.privateKeyPem,
-      targetHosts: legacyCapture.proxyTls.targetHosts,
-      token: legacyCapture.adapterCapability,
+      privateKeyPem: capture.proxyTls.privateKeyPem,
+      targetHosts: capture.proxyTls.targetHosts,
+      token: proxyToken,
     })
   : undefined;
 

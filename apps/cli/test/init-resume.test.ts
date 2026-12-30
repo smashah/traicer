@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { expect, test } from "bun:test";
 
-import { parseCloudflareAccountId } from "../src/cloudflare";
+import { parseCloudflareAccountId } from "@traice/local-app/cloudflare";
 import { createScaffold } from "../src/scaffold";
 
 test("rerunning init resumes a failed managed storage deployment", async () => {

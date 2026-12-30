@@ -10,14 +10,28 @@
   <a href="./docs/THREAT_MODEL.md"><img src="https://img.shields.io/badge/security-threat%20model-0F172A?style=flat-square" alt="read the Traicer threat model"></a>
 </p>
 
-Traicer is for developers who want to offer selected AI coding conversations for potential sale through [Traice Market](https://traice.market) without giving the platform a copy of their working history. You are the seller and your storage remains the source of truth. Traicer runs on your machine, captures only supported provider calls you deliberately route through it, removes known secrets, encrypts accepted traces, and writes the ciphertext to S3-compatible storage you control.
+Traicer is for developers who want to offer selected AI coding conversations for potential sale through [Traice Market](https://traice.market) without giving the platform a copy of their working history. You are the seller and your storage remains the source of truth. Traicer runs on your machine, saves only the past chats you pick and the provider calls you deliberately route through it, removes known secrets, encrypts accepted traces, and writes the ciphertext to S3-compatible storage you control.
 
 **Traice Market is a work in progress, and account access is not generally available yet.** Traicer remains useful before it opens: encrypted trace objects stay in your bucket, while signed safe metadata waits in the durable local outbox. When you connect an account later and restart Traicer, it submits that pending metadata idempotently, allowing those existing traces to enter marketplace workflows without uploading their raw contents. To discuss the project or hear when access opens, [join the Traice Discord](https://discord.gg/4QJ7E4nTT).
 
-A **trace** is the redacted request body and successful response body from one supported Anthropic or OpenAI call, together with its provider, model, client, timestamp, token usage, response status, and redaction report. If the client sent system instructions, code, repository context, tool definitions, tool calls, or tool results inside that provider payload, those values can be present after redaction. Traicer does not independently crawl your repository, watch processes, or record unrelated network traffic.
+A **trace** is the redacted request body and successful response body from one supported Anthropic or OpenAI call, together with its provider, model, client, timestamp, token usage, response status, and redaction report. If the client sent system instructions, code, repository context, tool definitions, tool calls, or tool results inside that provider payload, those values can be present after redaction. An imported chat is one trace holding the whole conversation. Traicer reads the history folders of the tools it supports when you ask it to look for chats, and changes nothing in them. It does not crawl your repository, watch processes, or record unrelated network traffic.
 
 > [!WARNING]
 > Traicer is an operator preview, not a general-purpose data-loss-prevention system. Its built-in detectors cannot guarantee that every sensitive value will be found. Begin with non-sensitive work, verify [release checksums](https://github.com/smashah/traicer/releases/latest), and review the [preview limits](#compatibility-and-preview-limits) before using it with production repositories.
+
+## Open the app
+
+```sh
+bunx @traice-market/traicer
+```
+
+This opens Traicer in your browser, served from your own computer. The desktop app shows the same thing in a window of its own.
+
+It finds the chats that Claude Code, Codex and OpenCode have already saved on this computer. You choose projects or single chats, see each one before and after private details are taken out, and save the ones you pick to your own storage. Looking and checking need no account and no storage. Nothing is chosen for you, and a project you leave out can't be chosen by accident.
+
+ChatGPT and Claude, on the web or in their desktop apps, don't keep readable chats on your computer. Ask them for a copy of your data, then add the file they send you.
+
+An imported chat is always marked as imported. Your coding tool saved it before Traicer was there, so it could have been edited, and a buyer only gets it after agreeing to accept imported chats. Sessions you record live are kept apart from them.
 
 ## See it working
 
@@ -45,9 +59,9 @@ TRACE ID                              STATE             PROVIDER    CLIENT      
 
 | Location | Data kept there |
 | --- | --- |
-| **Your machine** | Provider traffic you routed through Traicer; secret stripping, redaction, canonicalisation, encryption, signing keys, and the local inventory database |
+| **Your machine** | Your past chats, read where your tools keep them; provider traffic you routed through Traicer; secret stripping, redaction, canonicalisation, encryption, signing keys, and the local inventory database |
 | **Your S3-compatible bucket** | AES-256-GCM encrypted trace objects and temporary encrypted delivery objects |
-| **Traice Market, when connected** | Signed safe metadata: provider, model, client, hour-rounded capture time, token and tool-call counts, encrypted size, redaction counts, hashes and opaque commitments, pipeline versions, and storage-integrity status |
+| **Traice Market, when connected** | Signed safe metadata: whether it was recorded live or imported, provider, model, client, hour-rounded capture time, token and tool-call counts, encrypted size, redaction counts, hashes and opaque commitments, pipeline versions, and storage-integrity status |
 
 Traice Market does not receive the request or response body, provider or storage credentials, encryption keys, raw object location, or a reusable storage credential. “Content-free inventory” means that the marketplace receives the metadata listed above, not that it receives no metadata. Those fields are designed to support compatibility and size checks before any seller-approved content delivery.
 
@@ -124,16 +138,9 @@ This path creates the bucket and reaches a verifiable first trace. Wrangler acco
 
 For AWS or an existing compatible service, use the matching command in [Storage](docs/STORAGE.md). `init` never overwrites an existing configuration, and cloud deployment occurs only with `--deploy` or explicit interactive approval.
 
-### Desktop path
+### Desktop app
 
-Use the desktop app when the bucket and scoped S3 credentials already exist and you want guided configuration:
-
-1. Download the DMG, Windows EXE/MSI, or Linux DEB from the [latest release](https://github.com/smashah/traicer/releases/latest) and verify its checksum.
-2. Enter the bucket endpoint, bucket name, region, prefix, and scoped storage credentials. Choose local-first capture when you do not yet have a Traice Market account.
-3. Start Traicer and copy the displayed gateway URL into the coding client's provider base-URL setting while keeping its normal provider API key configured.
-4. Send a supported request and check **Local trace lifecycle** for the new safe summary.
-
-The displayed loopback URL contains a bearer capability. Do not commit it, place it in a shared shell profile, or include it in screenshots and issues.
+Download the DMG, Windows EXE/MSI, or Linux DEB from the [latest release](https://github.com/smashah/traicer/releases/latest) and verify its checksum. It opens on the same app described above, and keeps its secrets in your computer's own password store. See [Desktop app](docs/DESKTOP.md).
 
 ## What redaction does today
 
@@ -147,7 +154,8 @@ Within request and response bodies, it replaces sensitive field names and recogn
 - bearer credentials, database connection URLs, and passwords inside any other URL;
 - quoted values and `.env` lines whose name ends in a word such as `password`, `secret`, `token` or `api_key`;
 - email addresses;
-- the user name in home-folder paths.
+- the user name in home-folder paths;
+- in imported chats, words you add yourself, in any letter case.
 
 It also removes the install, thread and repository identifiers that Codex attaches to each request.
 
@@ -226,7 +234,7 @@ The version-one threat model assumes one local desktop user. Traicer cannot prot
 
 - [Getting started](docs/GETTING_STARTED.md) — the complete clean-machine walkthrough.
 - [CLI reference](docs/CLI.md) — service commands, routing, trace access, and generated files.
-- [Desktop app](docs/DESKTOP.md) — installation, local CA trust, updates, and capture controls.
+- [Desktop app](docs/DESKTOP.md) — installation, updates, and what the desktop version adds.
 - [Client configuration](docs/CLIENT_CONFIGURATION.md) — fixed gateway and explicit-proxy setup.
 - [Storage](docs/STORAGE.md) — required permissions and storage-backend setup.
 - [Architecture](docs/ARCHITECTURE.md), [threat model](docs/THREAT_MODEL.md), and [telemetry contract](docs/TELEMETRY.md) — the security design in detail.

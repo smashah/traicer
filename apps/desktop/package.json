@@ -4,29 +4,24 @@
   "version": "0.7.0",
   "type": "module",
   "scripts": {
-    "build": "vite build",
-    "dev": "vite",
+    "build": "bun build sidecar/index.ts --outdir dist --target bun",
+    "dev": "pnpm sidecar && tauri dev",
     "lint": "tsc --noEmit",
     "package": "pnpm sidecar && tauri build",
     "sidecar": "bun scripts/build-sidecar.ts",
-    "test": "bun test --pass-with-no-tests",
-    "test:security": "bun test --pass-with-no-tests",
+    "test": "bun test",
+    "test:security": "bun test test/native.test.ts",
     "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@tauri-apps/api": "catalog:desktop",
-    "react": "catalog:desktop",
-    "react-dom": "catalog:desktop"
   },
   "devDependencies": {
     "@tauri-apps/cli": "catalog:desktop",
+    "@traice/api-contract": "workspace:*",
+    "@traice/app-ui": "workspace:*",
+    "@traice/crypto": "workspace:*",
+    "@traice/daemon": "workspace:*",
+    "@traice/local-app": "workspace:*",
     "@types/bun": "catalog:",
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
-    "@types/react-test-renderer": "^19.1.0",
-    "@vitejs/plugin-react": "catalog:desktop",
-    "react-test-renderer": "^19.2.7",
-    "typescript": "catalog:",
-    "vite": "catalog:desktop"
+    "effect": "catalog:",
+    "typescript": "catalog:"
   }
 }

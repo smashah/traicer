@@ -39,6 +39,8 @@ export interface ControlDependencies {
   readonly proposeAgreement?: (requestId: string) => Promise<unknown>;
   readonly prepareDelivery?: (requestId: string) => Promise<unknown>;
   readonly protocolVersion?: 1 | 2;
+  /** Sends summaries another Traicer process has queued, then updates the totals on Traice. */
+  readonly refreshSummaries?: () => void;
   readonly revokeCaptureRoute?: (routeId: string) => Promise<{
     readonly calls?: CallSummary;
     readonly revoked: boolean;
@@ -251,6 +253,14 @@ export const createControlApp = (dependencies: ControlDependencies) => {
       profiles: [{ id: "strict-default", state: "active" }],
     })
   );
+
+  app.post("/v1/summaries/refresh", (context) => {
+    if (!dependencies.refreshSummaries) {
+      return context.json({ code: "CAPTURE_NOT_CONFIGURED", message: "Capture is not configured" }, 409);
+    }
+    dependencies.refreshSummaries();
+    return context.json({ accepted: true, success: true }, 202);
+  });
 
   app.get("/v1/work", async (context) =>
     context.json({ items: await dependencies.workQueue?.() ?? [] })

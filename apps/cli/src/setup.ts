@@ -1,16 +1,17 @@
 import { hostname } from "node:os";
 
-import { discoverWranglerIdentity, findWranglerExecutables } from "./cloudflare";
+import { discoverWranglerIdentity, findWranglerExecutables } from "@traice/local-app/cloudflare";
 import { updateTraicerConfig, type TraicerConfig } from "./config";
 import {
   requestDevice,
   waitForApproval,
   type SetupProgress,
-} from "./device-connection";
+} from "@traice/local-app/device-connection";
 import { hasLocalSecret, saveLocalSecrets } from "./local-secrets";
 import { createScaffold, encryptWithVarlock, readExistingScaffold } from "./scaffold";
 import { openSetupPage, type SetupPage } from "./setup-page";
-import { checkStorage, parseStorageDetails, type StorageDetails } from "./storage-details";
+import { openInBrowser } from "@traice/local-app/open-browser";
+import { checkStorage, parseStorageDetails, type StorageDetails } from "@traice/local-app/storage-details";
 
 const STORAGE_WAIT_MS = 30 * 60_000;
 const SYSTEM_NAMES: Partial<Record<NodeJS.Platform, string>> = { darwin: "macOS", linux: "Linux", win32: "Windows" };
@@ -37,17 +38,6 @@ export interface SetupOutcome {
 }
 
 const say = (line: string): void => console.log(line);
-
-const openInBrowser = (url: string): void => {
-  const command = process.platform === "darwin"
-    ? ["open", url]
-    : process.platform === "win32" ? ["rundll32", "url.dll,FileProtocolHandler", url] : ["xdg-open", url];
-  try {
-    Bun.spawn(command, { stderr: "ignore", stdin: "ignore", stdout: "ignore" }).unref();
-  } catch {
-    // The address is printed as well, so a missing opener isn't a failure.
-  }
-};
 
 /** For a computer with no browser: the same values, from the shell that runs setup. */
 const storageFromEnvironment = (environment: NodeJS.ProcessEnv): StorageDetails | undefined => {
@@ -100,7 +90,12 @@ const cloudflareDefaults = async (createBucket: string | undefined) => {
   };
 };
 
-const saveStorage = async (options: SetupOptions, config: TraicerConfig | undefined, details: StorageDetails) => {
+/** Creates the settings the first time, then encrypts the key. */
+export const saveStorage = async (
+  options: Pick<SetupOptions, "directory" | "marketplaceApiBaseUrl">,
+  config: TraicerConfig | undefined,
+  details: StorageDetails
+): Promise<void> => {
   if (config) {
     await updateTraicerConfig(options.directory, (current) => ({
       ...current,

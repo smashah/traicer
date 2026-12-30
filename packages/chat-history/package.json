@@ -1,0 +1,24 @@
+{
+  "name": "@traice/chat-history",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./chat-key": "./src/chat-key.ts"
+  },
+  "scripts": {
+    "build": "bun build src/index.ts --outdir dist --target bun",
+    "lint": "tsc --noEmit",
+    "test": "bun test",
+    "test:security": "bun test test/security.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@traice/domain": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

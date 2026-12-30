@@ -1,0 +1,31 @@
+{
+  "name": "@traice/app-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    "./assets": {
+      "types": "./assets.d.ts",
+      "default": "./dist/assets.js"
+    }
+  },
+  "scripts": {
+    "build": "vite build && bun scripts/pack-assets.ts",
+    "lint": "tsc --noEmit",
+    "test": "bun test",
+    "test:security": "bun test --pass-with-no-tests",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@traice/domain": "workspace:*",
+    "@traice/local-app": "workspace:*",
+    "@types/bun": "catalog:",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "catalog:desktop",
+    "react": "catalog:desktop",
+    "react-dom": "catalog:desktop",
+    "typescript": "catalog:",
+    "vite": "catalog:desktop"
+  }
+}

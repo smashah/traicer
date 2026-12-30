@@ -1,7 +1,13 @@
 import { Schema } from "effect";
 
+import type { HistorySource } from "./sources";
+
 export const CANONICAL_TRACE_SCHEMA = "traice.otel-genai.trace/1" as const;
+// An imported chat was never a provider exchange, so it has its own schema and
+// can't be mistaken for one that Traicer recorded live.
+export const IMPORTED_TRACE_SCHEMA = "traice.otel-genai.trace/2" as const;
 export const MANIFEST_SCHEMA = "traice.manifest/3" as const;
+export const IMPORTED_MANIFEST_SCHEMA = "traice.manifest/4" as const;
 export const OTEL_GENAI_SEMCONV_COMMIT = "b694ec35855d8eccfacd5b09e4b72a808b363038" as const;
 export const OTEL_GENAI_SCHEMA_URL = "https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev" as const;
 export const OTEL_GENAI_PIPELINE_VERSION = "otel-genai/1" as const;
@@ -28,6 +34,22 @@ export interface WithheldAgentInstructions {
 export type CaptureStatus = "healthy" | "paused" | "degraded" | "error";
 
 export type CaptureProvider = "anthropic" | "openai";
+
+// Imported chats can come from tools that use any model company.
+export type TraceProvider = CaptureProvider | "other";
+
+/**
+ * Where a trace came from. `provider_exchange` was recorded live by Traicer.
+ * `imported_transcript` was read from a file a tool had saved, which its owner
+ * could have edited. Never show the second as recorded live.
+ */
+export const TRACE_PROVENANCES = ["provider_exchange", "imported_transcript"] as const;
+export type TraceProvenance = (typeof TRACE_PROVENANCES)[number];
+
+export { HISTORY_SOURCES, type HistorySource } from "./sources";
+
+/** `reported` came from the tool's own records; `estimated` is worked out from the text length. */
+export type TokenCountBasis = "estimated" | "reported";
 
 export type TraceState =
   | { readonly state: "observed"; readonly traceId: string }
@@ -82,6 +104,8 @@ export interface ObservedProviderExchange {
   readonly adapter: string;
   readonly captureRunId?: string;
   readonly capturedAt: string;
+  /** A one-way code for the tool's own session, so the same chat isn't imported later. Never stored in the trace. */
+  readonly chatKey?: string;
   readonly client: string;
   readonly method: "POST";
   readonly model: string;
@@ -106,6 +130,25 @@ export interface RedactionReport {
   readonly detectorVersion: DetectorVersion;
   readonly profile: string;
   readonly replacements: Readonly<Record<string, number>>;
+}
+
+/** One saved chat, turned into messages but not yet stripped or redacted. */
+export interface ImportedChat {
+  /** When each answer arrived, to match a chat with older live recordings. Never saved. */
+  readonly answeredAt?: readonly number[];
+  /** When the last message was written. */
+  readonly endedAt: string;
+  /** The person's own instruction files, notes and skill lists. Held back, never part of the chat. */
+  readonly instructions: readonly string[];
+  readonly messages: readonly GenAiInputMessage[];
+  readonly model: string;
+  readonly picturesLeftOut: number;
+  readonly provider: TraceProvider;
+  readonly source: HistorySource;
+  readonly startedAt: string;
+  readonly tokenCountBasis: TokenCountBasis;
+  readonly traceId: string;
+  readonly usage: { readonly inputTokens: number; readonly outputTokens: number };
 }
 
 const NonNegativeInteger = Schema.Number.pipe(Schema.int(), Schema.nonNegative());
@@ -142,7 +185,20 @@ const GenAiToolDefinitionSchema = Schema.Struct({
   type: Schema.String.pipe(Schema.minLength(1)),
 });
 
-export const CanonicalTraceSchema = Schema.Struct({
+const RedactionSchema = Schema.Struct({
+  detectorVersion: Schema.Literal(...DETECTOR_VERSIONS),
+  profile: Schema.String.pipe(Schema.minLength(1)),
+  replacements: Schema.Record({ key: Schema.String, value: NonNegativeInteger }),
+});
+const WithheldSchema = Schema.Struct({
+  agentInstructions: Schema.Struct({
+    canonicalHash: Schema.optional(Schema.String),
+    ciphertextHash: Schema.optional(Schema.String),
+    count: NonNegativeInteger,
+  }),
+});
+
+const ProviderExchangeTraceSchema = Schema.Struct({
   schema: Schema.Literal(CANONICAL_TRACE_SCHEMA),
   schemaUrl: Schema.Literal(OTEL_GENAI_SCHEMA_URL),
   semconvCommit: Schema.Literal(OTEL_GENAI_SEMCONV_COMMIT),
@@ -190,21 +246,51 @@ export const CanonicalTraceSchema = Schema.Struct({
       body: Schema.Unknown,
       statusCode: NonNegativeInteger,
     }),
-    redaction: Schema.Struct({
-      detectorVersion: Schema.Literal(...DETECTOR_VERSIONS),
-      profile: Schema.String.pipe(Schema.minLength(1)),
-      replacements: Schema.Record({ key: Schema.String, value: NonNegativeInteger }),
-    }),
+    redaction: RedactionSchema,
     traceId: Schema.String.pipe(Schema.minLength(1)),
-    withheld: Schema.optional(Schema.Struct({
-      agentInstructions: Schema.Struct({
-        canonicalHash: Schema.optional(Schema.String),
-        ciphertextHash: Schema.optional(Schema.String),
-        count: NonNegativeInteger,
-      }),
-    })),
+    withheld: Schema.optional(WithheldSchema),
   }),
 });
+
+const ImportedTranscriptTraceSchema = Schema.Struct({
+  schema: Schema.Literal(IMPORTED_TRACE_SCHEMA),
+  schemaUrl: Schema.Literal(OTEL_GENAI_SCHEMA_URL),
+  semconvCommit: Schema.Literal(OTEL_GENAI_SEMCONV_COMMIT),
+  span: Schema.Struct({
+    attributes: Schema.Struct({
+      "gen_ai.input.messages": Schema.Array(GenAiInputMessageSchema),
+      "gen_ai.operation.name": Schema.Literal("chat"),
+      "gen_ai.provider.name": Schema.Literal("anthropic", "openai", "other"),
+      "gen_ai.request.model": Schema.String.pipe(Schema.minLength(1)),
+      "gen_ai.usage.input_tokens": NonNegativeInteger,
+      "gen_ai.usage.output_tokens": NonNegativeInteger,
+    }),
+    kind: Schema.Literal("CLIENT"),
+    name: Schema.String.pipe(Schema.minLength(1)),
+  }),
+  traice: Schema.Struct({
+    adapter: Schema.String.pipe(Schema.minLength(1)),
+    capturedAt: Schema.String.pipe(Schema.minLength(1)),
+    client: Schema.String.pipe(Schema.minLength(1)),
+    pipelineVersion: Schema.Literal(OTEL_GENAI_PIPELINE_VERSION),
+    provenance: Schema.Literal("imported_transcript"),
+    redaction: RedactionSchema,
+    traceId: Schema.String.pipe(Schema.minLength(1)),
+    transcript: Schema.Struct({
+      endedAt: Schema.String.pipe(Schema.minLength(1)),
+      messageCount: NonNegativeInteger,
+      picturesLeftOut: NonNegativeInteger,
+      startedAt: Schema.String.pipe(Schema.minLength(1)),
+      tokenCountBasis: Schema.Literal("estimated", "reported"),
+    }),
+    withheld: Schema.optional(WithheldSchema),
+  }),
+});
+
+export const CanonicalTraceSchema = Schema.Union(
+  ProviderExchangeTraceSchema,
+  ImportedTranscriptTraceSchema
+);
 
 export interface GenAiMessagePart extends Readonly<Record<string, unknown>> {
   readonly type: "text" | "tool_call" | "tool_call_response";
@@ -228,7 +314,7 @@ export interface GenAiSpanAttributes {
   readonly "gen_ai.input.messages"?: readonly GenAiInputMessage[];
   readonly "gen_ai.operation.name": "chat";
   readonly "gen_ai.output.messages"?: readonly GenAiOutputMessage[];
-  readonly "gen_ai.provider.name": CaptureProvider;
+  readonly "gen_ai.provider.name": TraceProvider;
   readonly "gen_ai.request.frequency_penalty"?: number;
   readonly "gen_ai.request.max_tokens"?: number;
   readonly "gen_ai.request.model": string;
@@ -253,7 +339,7 @@ export interface GenAiSpanAttributes {
 }
 
 export interface CanonicalTrace {
-  readonly schema: typeof CANONICAL_TRACE_SCHEMA;
+  readonly schema: typeof CANONICAL_TRACE_SCHEMA | typeof IMPORTED_TRACE_SCHEMA;
   readonly schemaUrl: typeof OTEL_GENAI_SCHEMA_URL;
   readonly semconvCommit: typeof OTEL_GENAI_SEMCONV_COMMIT;
   readonly span: {
@@ -268,11 +354,20 @@ export interface CanonicalTrace {
     readonly client: string;
     readonly pipelineVersion: typeof OTEL_GENAI_PIPELINE_VERSION;
     readonly projectScopeId?: string;
-    readonly provenance: "provider_exchange";
-    readonly providerRequest: unknown;
-    readonly providerResponse: { readonly body: unknown; readonly statusCode: number };
+    readonly provenance: TraceProvenance;
+    /** The two halves of the exchange. Only a trace recorded live has them. */
+    readonly providerRequest?: unknown;
+    readonly providerResponse?: { readonly body: unknown; readonly statusCode: number };
     readonly redaction: RedactionReport;
     readonly traceId: string;
+    /** Only an imported chat has this. */
+    readonly transcript?: {
+      readonly endedAt: string;
+      readonly messageCount: number;
+      readonly picturesLeftOut: number;
+      readonly startedAt: string;
+      readonly tokenCountBasis: TokenCountBasis;
+    };
     readonly withheld?: { readonly agentInstructions: WithheldAgentInstructions };
   };
 }
@@ -287,11 +382,11 @@ export interface SafeUploadReceipt {
 }
 
 export interface SafeManifest {
-  readonly schema: typeof MANIFEST_SCHEMA;
+  readonly schema: typeof IMPORTED_MANIFEST_SCHEMA | typeof MANIFEST_SCHEMA;
   readonly adapter: string;
   readonly bucketAlias: string;
   readonly canonicalHash: string;
-  readonly canonicalTraceSchema: typeof CANONICAL_TRACE_SCHEMA;
+  readonly canonicalTraceSchema: CanonicalTrace["schema"];
   readonly capturePolicyId: string;
   readonly capturedAt: string;
   readonly ciphertextHash: string;
@@ -307,8 +402,8 @@ export interface SafeManifest {
   readonly otelSemconvCommit: typeof OTEL_GENAI_SEMCONV_COMMIT;
   readonly pipelineVersion: typeof OTEL_GENAI_PIPELINE_VERSION;
   readonly policyVersion: string;
-  readonly provider: CaptureProvider;
-  readonly provenance: "provider_exchange";
+  readonly provider: TraceProvider;
+  readonly provenance: TraceProvenance;
   readonly projectScopeId?: string;
   readonly redaction: {
     readonly detectorVersion: string;
@@ -319,6 +414,8 @@ export interface SafeManifest {
   readonly storageCapabilityProfileId: string;
   readonly storageIntegrityAssurance: StorageIntegrityAssurance;
   readonly storageKind: "s3_compatible";
+  /** Only sent for an imported chat. */
+  readonly tokenCountBasis?: TokenCountBasis;
   readonly toolCallCount: number;
   readonly verificationTier: "self_attested";
 }

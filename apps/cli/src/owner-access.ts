@@ -1,10 +1,13 @@
 import { chmod, link, lstat, mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import type { TraceProvenance, TraceProvider } from "@traice/domain";
+
 export interface TraceSummary {
   readonly capturedAt: string;
   readonly client?: string;
-  readonly provider?: "anthropic" | "openai";
+  readonly provenance?: TraceProvenance;
+  readonly provider?: TraceProvider;
   readonly state: string;
   readonly traceId: string;
   readonly updatedAt: string;

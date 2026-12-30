@@ -5,7 +5,7 @@ import {
   findWranglerExecutables,
   parseCloudflareAccountId,
   parseWranglerIdentity,
-} from "../src/cloudflare";
+} from "@traice/local-app/cloudflare";
 
 const whoami = {
   loggedIn: true,

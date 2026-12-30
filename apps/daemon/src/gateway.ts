@@ -1,5 +1,6 @@
 import { sanitizeTransportHeaders } from "@traice/capture-core";
-import type { CaptureProvider, ObservedProviderExchange } from "@traice/domain";
+import { chatKeyFor, liveSessionId } from "@traice/chat-history/chat-key";
+import { type CaptureProvider, HISTORY_SOURCES, type ObservedProviderExchange } from "@traice/domain";
 import { Hono } from "hono";
 import { brotliDecompressSync, gunzipSync, zstdDecompressSync } from "node:zlib";
 
@@ -291,14 +292,23 @@ const createProviderGateway = (
           const reasoningOutputTokens = optionalNumberFrom(
             usage.reasoning_output_tokens ?? completionDetails.reasoning_tokens
           );
+          const client = route?.client ?? dependencies.client ?? "unknown";
+          const source = HISTORY_SOURCES.find((name) => name === client);
+          const sessionId = liveSessionId(
+            client,
+            Object.fromEntries(context.req.raw.headers.entries()),
+            requestPayload
+          );
           await dependencies.capture({
             adapter: config.adapterForPath(providerPath),
             capturedAt: new Date().toISOString(),
+            // Kept beside the trace on this computer, so its chat isn't imported again.
+            ...(source && sessionId ? { chatKey: chatKeyFor(source, sessionId) } : {}),
             ...(route ? {
               captureRunId: route.captureRunId,
               projectScopeId: route.projectScopeId,
             } : {}),
-            client: route?.client ?? dependencies.client ?? "unknown",
+            client,
             method: "POST",
             model,
             path: providerPath,

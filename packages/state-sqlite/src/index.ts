@@ -1,11 +1,14 @@
 import { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
+import { chmodSync } from "node:fs";
 
 import type { MarketplaceManifestSink } from "@traice/capture-core";
-import type { CaptureProvider, SignedSafeManifest } from "@traice/domain";
+import type { CaptureProvider, SignedSafeManifest, TraceProvenance, TraceProvider } from "@traice/domain";
 import type { ExchangeLabels, SessionInventoryRow, SessionLabels } from "@traice/session-labels";
-import { and, asc, count, desc, eq, gt, gte, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
+import { createFoundChatStore } from "./chats";
 import { migrateOperationalState } from "./migrate";
 import {
   deliveryObjects,
@@ -14,6 +17,7 @@ import {
   manifestTombstones,
   multipartUploads,
   operationalSchema,
+  operationalState,
   type SafeDetails,
   safeEvents,
   sessionLabels,
@@ -21,6 +25,7 @@ import {
   traceLifecycle,
 } from "./schema";
 
+export * from "./chats";
 export * from "./schema";
 
 type PendingManifest = Pick<
@@ -38,7 +43,8 @@ export interface SafeEvent {
 export interface SafeTraceSummary {
   readonly capturedAt: string;
   readonly client?: string;
-  readonly provider?: CaptureProvider;
+  readonly provenance: TraceProvenance;
+  readonly provider?: TraceProvider;
   readonly state: LifecycleState;
   readonly traceId: string;
   readonly updatedAt: string;
@@ -48,6 +54,7 @@ export interface TraceInventoryOptions {
   readonly client?: string;
   readonly limit: number;
   readonly offset: number;
+  readonly provenance?: TraceProvenance;
   readonly provider?: CaptureProvider;
   readonly since?: string;
   readonly state?: LifecycleState;
@@ -61,12 +68,33 @@ const safeErrorCode = (error: unknown): string => {
   return "remote_unavailable";
 };
 
+// Traice takes up to 100 at once, and its database allows 100 values per query.
+const MANIFEST_GROUP = 50;
+
+const failedWith = (error: unknown): number | undefined => {
+  const status = /failed with (\d{3})$/.exec(error instanceof Error ? error.message : "")?.[1];
+  return status === undefined ? undefined : Number(status);
+};
+
+/** Traice looked at it and said no. Signed out (401, 403) and busy (429) aren't about the summary. */
+const isRefusal = (error: unknown): boolean => {
+  const status = failedWith(error);
+  return status !== undefined && status >= 400 && status < 500 && ![401, 403, 408, 429].includes(status);
+};
+
+const groupKey = (rows: readonly PendingManifest[]): string =>
+  createHash("sha256").update(rows.map((row) => row.clientManifestId).join("\n")).digest("hex");
+
 const boundedLimit = (limit: number, maximum: number) =>
   Math.min(Math.max(limit, 1), maximum);
 
 export const openOperationalState = (path: string) => {
   const sqlite = new Database(path, { create: true, strict: true });
-  sqlite.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+  // It holds folder names and the words someone asked to have removed. SQLite gives
+  // its side files the same permissions, so set them before any are made.
+  if (path !== ":memory:" && process.platform !== "win32") chmodSync(path, 0o600);
+  // Two processes write here, so wait for the other's write instead of failing.
+  sqlite.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
 
   const db = drizzle(sqlite, { schema: operationalSchema });
   migrateOperationalState(db);
@@ -93,9 +121,11 @@ export const openOperationalState = (path: string) => {
 
   const recordObserved = (traceId: string, capturedAt: string, context: {
     readonly captureRunId?: string;
+    readonly chatKey?: string;
     readonly client?: string;
     readonly projectScopeId?: string;
-    readonly provider?: CaptureProvider;
+    readonly provenance?: TraceProvenance;
+    readonly provider?: TraceProvider;
   } = {}): void => {
     db.insert(traceLifecycle)
       .values({
@@ -194,6 +224,7 @@ export const openOperationalState = (path: string) => {
             ...(signed.manifest.projectScopeId === undefined
               ? {}
               : { projectScopeId: signed.manifest.projectScopeId }),
+            provenance: signed.manifest.provenance,
             provider: signed.manifest.provider,
             traceId,
             updatedAt: now,
@@ -276,6 +307,38 @@ export const openOperationalState = (path: string) => {
   };
 
   return {
+    chats: createFoundChatStore(db),
+    /** Small non-secret settings the app keeps, such as how far onboarding got. */
+    readSetting: (key: string): string | undefined =>
+      db
+        .select({ value: operationalState.value })
+        .from(operationalState)
+        .where(eq(operationalState.key, key))
+        .get()?.value,
+    saveSetting: (key: string, value: string): void => {
+      const row = { updatedAt: Date.now(), value };
+      db.insert(operationalState)
+        .values({ key, ...row })
+        .onConflictDoUpdate({ set: row, target: operationalState.key })
+        .run();
+    },
+    /** Puts a signed summary in the outbox without trying to send it. */
+    queueManifest: enqueue,
+    /** Counts of saved traces by where they came from. */
+    savedCounts: (): Readonly<Record<TraceProvenance, number>> => {
+      const rows = db
+        .select({ provenance: traceLifecycle.provenance, total: count() })
+        .from(traceLifecycle)
+        .where(inArray(traceLifecycle.state, ["encrypted", "manifest_pending", "committed"]))
+        .groupBy(traceLifecycle.provenance)
+        .all();
+      const total = (provenance: TraceProvenance) =>
+        rows.find((row) => row.provenance === provenance)?.total ?? 0;
+      return {
+        imported_transcript: total("imported_transcript"),
+        provider_exchange: total("provider_exchange"),
+      };
+    },
     // Labels for one trace and the session it belongs to, for local display.
     labelsForTrace: (traceId: string): {
       readonly exchange?: ExchangeLabels;
@@ -552,11 +615,52 @@ export const openOperationalState = (path: string) => {
         )
         .run();
     },
-    reconcile: async (remote: MarketplaceManifestSink): Promise<number> => {
+    /**
+     * Sends everything waiting, oldest first. A refused group is retried one at a
+     * time, so one bad summary can't hold back the rest; any other failure stops here.
+     */
+    reconcile: async (
+      remote: MarketplaceManifestSink,
+      onProgress?: (sent: number) => void
+    ): Promise<number> => {
       let committed = 0;
-      for (const row of pendingRows()) {
-        await submitRow(remote, row);
-        committed += 1;
+      const sent = (rows: readonly PendingManifest[]) => {
+        for (const row of rows) markCommitted(row);
+        committed += rows.length;
+        onProgress?.(committed);
+      };
+      const pending = pendingRows();
+      for (let start = 0; start < pending.length; start += MANIFEST_GROUP) {
+        const group = pending.slice(start, start + MANIFEST_GROUP);
+        if (group.length > 1) {
+          try {
+            await remote.submit({
+              idempotencyKey: `group:${groupKey(group)}`,
+              manifests: group.map((row) => row.signedManifest),
+            });
+            sent(group);
+            continue;
+          } catch (error) {
+            if (!isRefusal(error)) {
+              for (const row of group) markAttemptFailed(row, error);
+              throw error;
+            }
+          }
+        }
+        for (const row of group) {
+          try {
+            await remote.submit({ idempotencyKey: row.idempotencyKey, manifests: [row.signedManifest] });
+            sent([row]);
+          } catch (error) {
+            // Traice already has this one, from a reply that never arrived.
+            if (failedWith(error) === 409) {
+              sent([row]);
+              continue;
+            }
+            markAttemptFailed(row, error);
+            if (!isRefusal(error)) throw error;
+          }
+        }
       }
       return committed;
     },
@@ -598,6 +702,33 @@ export const openOperationalState = (path: string) => {
       });
       recordEvent("manifest.tombstoned", { deleted: true });
     },
+    /** Any trace that reached the seller's storage, sent to Traice or not. */
+    savedTrace: (
+      traceId: string
+    ): { readonly ciphertextHash: string; readonly clientManifestId?: string; readonly isOnTraice: boolean } | undefined => {
+      const row = db
+        .select({
+          ciphertextHash: traceLifecycle.ciphertextHash,
+          clientManifestId: traceLifecycle.clientManifestId,
+          committedAt: manifestOutbox.committedAt,
+        })
+        .from(traceLifecycle)
+        .leftJoin(manifestOutbox, eq(manifestOutbox.clientManifestId, traceLifecycle.clientManifestId))
+        .where(eq(traceLifecycle.traceId, traceId))
+        .get();
+      if (!row?.ciphertextHash) return undefined;
+      return {
+        ciphertextHash: row.ciphertextHash,
+        ...(row.clientManifestId ? { clientManifestId: row.clientManifestId } : {}),
+        isOnTraice: row.committedAt !== null,
+      };
+    },
+    traceTotal: (provenance?: TraceProvenance): number =>
+      db
+        .select({ value: count() })
+        .from(traceLifecycle)
+        .where(provenance ? eq(traceLifecycle.provenance, provenance) : undefined)
+        .get()?.value ?? 0,
     traceObject: (
       traceId: string
     ):
@@ -642,6 +773,7 @@ export const openOperationalState = (path: string) => {
       const conditions = [
         ...(options.state ? [eq(traceLifecycle.state, options.state)] : []),
         ...(options.provider ? [eq(traceLifecycle.provider, options.provider)] : []),
+        ...(options.provenance ? [eq(traceLifecycle.provenance, options.provenance)] : []),
         ...(options.client ? [eq(traceLifecycle.client, options.client)] : []),
         ...(options.since ? [gte(traceLifecycle.capturedAt, options.since)] : []),
       ];
@@ -649,6 +781,7 @@ export const openOperationalState = (path: string) => {
         .select({
           capturedAt: traceLifecycle.capturedAt,
           client: traceLifecycle.client,
+          provenance: traceLifecycle.provenance,
           provider: traceLifecycle.provider,
           state: traceLifecycle.state,
           traceId: traceLifecycle.traceId,
@@ -663,6 +796,7 @@ export const openOperationalState = (path: string) => {
         .map((row) => ({
           capturedAt: row.capturedAt,
           ...(row.client ? { client: row.client } : {}),
+          provenance: row.provenance,
           ...(row.provider ? { provider: row.provider } : {}),
           state: row.state,
           traceId: row.traceId,
@@ -674,6 +808,7 @@ export const openOperationalState = (path: string) => {
         .select({
           capturedAt: traceLifecycle.capturedAt,
           client: traceLifecycle.client,
+          provenance: traceLifecycle.provenance,
           provider: traceLifecycle.provider,
           state: traceLifecycle.state,
           traceId: traceLifecycle.traceId,
@@ -687,6 +822,7 @@ export const openOperationalState = (path: string) => {
         .map((row) => ({
           capturedAt: row.capturedAt,
           ...(row.client ? { client: row.client } : {}),
+          provenance: row.provenance,
           ...(row.provider ? { provider: row.provider } : {}),
           state: row.state,
           traceId: row.traceId,

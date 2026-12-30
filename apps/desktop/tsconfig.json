@@ -1,5 +1,4 @@
 {
   "extends": "../../tooling/typescript-config/base.json",
-  "compilerOptions": { "jsx": "react-jsx" },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"]
+  "include": ["sidecar/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"]
 }

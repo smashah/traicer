@@ -1,0 +1,37 @@
+{
+  "name": "@traice/local-app",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./cloudflare": "./src/cloudflare.ts",
+    "./contract": "./src/contract.ts",
+    "./open-browser": "./src/open-browser.ts",
+    "./device-connection": "./src/device-connection.ts",
+    "./storage-details": "./src/storage-details.ts"
+  },
+  "scripts": {
+    "build": "bun build src/index.ts --outdir dist --target bun",
+    "lint": "tsc --noEmit",
+    "test": "bun test",
+    "test:security": "bun test test/security.test.ts test/sign-in.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@traice/capture-core": "workspace:*",
+    "@traice/chat-history": "workspace:*",
+    "@traice/crypto": "workspace:*",
+    "@traice/domain": "workspace:*",
+    "@traice/marketplace-client": "workspace:*",
+    "@traice/privacy-pipeline": "workspace:*",
+    "@traice/state-sqlite": "workspace:*",
+    "@traice/storage-s3": "workspace:*",
+    "@traice/trace-reader": "workspace:*",
+    "hono": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

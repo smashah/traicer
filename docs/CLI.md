@@ -10,6 +10,32 @@ bunx @traice-market/traicer --help
 
 You can also install the package with your normal npm-compatible package manager and run `traicer`, but Bun remains the required runtime.
 
+## `traicer` and `traicer open`
+
+```text
+--no-open                Print the address without opening a browser
+--marketplace-url <url>  Traice Market API base URL; defaults to https://api.traice.market
+--directory <path>       Configuration directory
+```
+
+Opens the app in your browser, starting it first if it isn't running. It serves its own pages on `127.0.0.1` on a random port, and only to windows it opened: the address holds a ticket that works once, for a minute. `traicer stop` closes it, and it closes itself after an hour with no window open and nothing to do. `.app.json` in the configuration directory lets the command find it; only you can read that file.
+
+| Tool | Where Traicer looks | Setting it follows |
+| --- | --- | --- |
+| Claude Code | `~/.claude/projects` and `~/.config/claude/projects` | `CLAUDE_CONFIG_DIR` |
+| Codex | `~/.codex/sessions` and `archived_sessions` | `CODEX_HOME` |
+| OpenCode | Its database, and older `storage` files, in `~/.local/share/opencode` and the usual app data folders | `XDG_DATA_HOME` |
+| ChatGPT, Claude | A data export you add: the ZIP, or the `conversations.json` in it | |
+
+These folders are only read. A second look opens only what changed. Before you save, know that:
+
+- **Some things are left out:** chats between an agent and its own helpers, the model's private thinking, and pictures and other files, because Traicer can't check inside them.
+- **Instruction files are kept out of the chat**, exactly as for live recordings. `traicer privacy` decides if a locked copy is kept.
+- **A chat is saved once.** If it grows later, the new part isn't added. A chat you recorded live isn't offered.
+- **An added export is locked with a key held in memory.** After the app closes, add the file again to read chats you haven't saved.
+- **Connecting an account needs storage first**, because that's when this computer's signing key is made.
+- **The local database holds** each chat's folder path, dates, size and counts, and the words you asked to have taken out. It holds no chat text.
+
 ## `traicer setup`
 
 ```text

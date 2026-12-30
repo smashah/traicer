@@ -16,14 +16,16 @@ Traicer is the local seller-side service for capturing, protecting, storing, and
 
 - [Threat model](THREAT_MODEL.md) defines the assets, assumptions, controls, and excluded threats.
 - [Telemetry contract](TELEMETRY.md) defines what may and may not leave the seller device.
-- [Architecture](ARCHITECTURE.md) explains the Tauri shell, Bun daemon, storage, marketplace, and delivery flow.
+- [Architecture](ARCHITECTURE.md) explains the app, the recorder, the Tauri shell, storage, marketplace, and delivery flow.
 - [Sidecar process ADR](adr/0001-tauri-bun-sidecar.md) records why the native shell supervises a Bun sidecar.
 
 ## Repository layout
 
 - `apps/cli` — the published `@traice-market/traicer` package: file-based initializer, secret encryption, daemon launcher, and owner trace access.
 - `apps/daemon` — the loopback capture daemon, compiled into a standalone Bun sidecar for the desktop app.
-- `apps/desktop` — the Tauri shell and React webview that supervise the sidecar and hold OS-vault secrets.
+- `apps/desktop` — the Tauri shell, and the bundled program (`sidecar/`) that serves the app and starts the recorder.
+- `packages/local-app` and `packages/app-ui` — the app: its local server, and its pages.
+- `packages/chat-history` — reads past chats from each coding tool and from data exports.
 - `packages/` — shared workspace packages: `domain`, `capture-core`, `privacy-pipeline`, `crypto`, `storage-s3`, `state-sqlite`, `trace-reader`, `marketplace-client`, `api-contract`, `effect-runtime`, and `session-labels`.
 - `tooling/` — internal build configuration shared across the workspace.
 

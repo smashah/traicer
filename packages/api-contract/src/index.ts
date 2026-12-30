@@ -1,5 +1,11 @@
 import { Schema } from "effect";
 
+const ProxyTls = Schema.Struct({
+  certificatePem: Schema.String.pipe(Schema.minLength(1)),
+  privateKeyPem: Schema.String.pipe(Schema.minLength(1)),
+  targetHosts: Schema.Array(Schema.String.pipe(Schema.minLength(1))),
+});
+
 export const CaptureBootstrapV1 = Schema.Struct({
   adapterCapability: Schema.String.pipe(Schema.minLength(16)),
   bucketAlias: Schema.String.pipe(Schema.minLength(1)),
@@ -16,11 +22,7 @@ export const CaptureBootstrapV1 = Schema.Struct({
     policyVersion: Schema.String.pipe(Schema.minLength(1)),
     redactionProfile: Schema.String.pipe(Schema.minLength(1)),
   }),
-  proxyTls: Schema.optional(Schema.Struct({
-    certificatePem: Schema.String.pipe(Schema.minLength(1)),
-    privateKeyPem: Schema.String.pipe(Schema.minLength(1)),
-    targetHosts: Schema.Array(Schema.String.pipe(Schema.minLength(1))),
-  })),
+  proxyTls: Schema.optional(ProxyTls),
   signerKeyId: Schema.String.pipe(Schema.minLength(1)),
   signingPrivateKey: Schema.String.pipe(Schema.minLength(1)),
   storage: Schema.Struct({
@@ -60,6 +62,7 @@ export const CaptureBootstrapV2 = Schema.Struct({
     policyVersion: Schema.String.pipe(Schema.minLength(1)),
     redactionProfile: Schema.String.pipe(Schema.minLength(1)),
   }),
+  proxyTls: Schema.optional(ProxyTls),
   signerKeyId: Schema.String.pipe(Schema.minLength(1)),
   signingPrivateKey: Schema.String.pipe(Schema.minLength(1)),
   storage: CaptureBootstrapV1.fields.storage,

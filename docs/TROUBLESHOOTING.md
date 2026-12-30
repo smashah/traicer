@@ -8,7 +8,7 @@ The current macOS and Windows packages are previews without production OS code s
 
 ## Device registration is unavailable or rejected
 
-Check the marketplace API URL, seller account state, and device-scoped credential. The desktop app must register the device and activate its signed capture policy before saving the configuration. A generic web session cookie or buyer credential is not a replacement for the seller device credential.
+Check the marketplace API URL, seller account state, and device-scoped credential. Connect again from **Storage and account** in the app, or run `traicer setup --reconnect`. A generic web session cookie or buyer credential is not a replacement for the seller device credential.
 
 ## Seller storage conformance failed
 
@@ -35,7 +35,7 @@ Check that capture is not paused, the request used a supported capture path, and
 
 ## The explicit proxy returns 407
 
-The client did not send the capability-bearing proxy credentials. Use the complete proxy URL shown by the desktop app and confirm that the client honours authenticated proxy URLs. Keep that URL out of committed configuration and public support output.
+The client did not send the capability-bearing proxy credentials. Use the complete proxy URL and confirm that the client honours authenticated proxy URLs. Keep that URL out of committed configuration and public support output.
 
 ## TLS interception fails for Anthropic or OpenAI
 
@@ -45,7 +45,7 @@ Traicer does not bypass certificate pinning. Non-target hosts should remain blin
 
 ## The daemon restart budget is exhausted
 
-The desktop shell allows at most three starts within five minutes to avoid a crash loop. Wait five minutes before retrying. Repeated crashes after that window should be reported with the app version, platform, and sanitised bounded diagnostics.
+The desktop app allows at most three starts within five minutes to avoid a crash loop. Wait five minutes before retrying. Repeated crashes after that window should be reported with the app version, platform, and sanitised bounded diagnostics.
 
 ## The CLI reports a missing Varlock value
 

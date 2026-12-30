@@ -1,6 +1,6 @@
 import { bytesToBase64Url, constantTimeEqual } from "@traice/crypto";
 
-import { parseStorageDetails, StorageProblem, type StorageDetails } from "./storage-details";
+import { parseStorageDetails, StorageProblem, type StorageDetails } from "@traice/local-app/storage-details";
 
 /**
  * A page only this computer can open, so storage keys go from the browser to

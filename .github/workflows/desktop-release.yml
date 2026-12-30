@@ -73,19 +73,15 @@ jobs:
       matrix:
         include:
           - os: macos-15
-            bun_target: bun-darwin-arm64
             rust_target: aarch64-apple-darwin
             bundle: app,dmg
           - os: macos-15-intel
-            bun_target: bun-darwin-x64
             rust_target: x86_64-apple-darwin
             bundle: app,dmg
           - os: windows-2025
-            bun_target: bun-windows-x64
             rust_target: x86_64-pc-windows-msvc
             bundle: nsis,msi
           - os: ubuntu-24.04
-            bun_target: bun-linux-x64
             rust_target: x86_64-unknown-linux-gnu
             bundle: deb
     runs-on: ${{ matrix.os }}
@@ -117,11 +113,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Compile target sidecar
         shell: bash
-        run: |
-          extension=""
-          if [[ "${{ runner.os }}" == "Windows" ]]; then extension=".exe"; fi
-          mkdir -p apps/desktop/src-tauri/binaries
-          bun build apps/daemon/src/index.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --target=${{ matrix.bun_target }} --outfile=apps/desktop/src-tauri/binaries/traicer-daemon-${{ matrix.rust_target }}${extension}
+        run: pnpm --filter @traice/desktop sidecar --target ${{ matrix.rust_target }}
       - name: Package Apple-signed native installer
         if: runner.os == 'macOS' && env.APPLE_SIGNING_CONFIGURED == 'true'
         shell: bash

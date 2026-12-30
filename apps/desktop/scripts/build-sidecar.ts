@@ -9,19 +9,30 @@ const targets = {
   "win32-x64": ["bun-windows-x64", "x86_64-pc-windows-msvc", ".exe"],
 } as const;
 
-const selected = targets[`${process.platform}-${process.arch}` as keyof typeof targets];
-if (!selected) throw new Error(`Unsupported desktop sidecar target: ${process.platform}-${process.arch}`);
+// `--target <rust target>` builds for another computer, as a release does.
+const wanted = process.argv.includes("--target") ? process.argv[process.argv.indexOf("--target") + 1] : undefined;
+const selected = wanted
+  ? Object.values(targets).find(([, rust]) => rust === wanted)
+  : targets[`${process.platform}-${process.arch}` as keyof typeof targets];
+if (!selected) throw new Error(`Unsupported desktop sidecar target: ${wanted ?? `${process.platform}-${process.arch}`}`);
 const [bunTarget, rustTarget, extension] = selected;
 const output = resolve(import.meta.dir, `../src-tauri/binaries/traicer-daemon-${rustTarget}${extension}`);
 await mkdir(dirname(output), { recursive: true });
+// The app's own pages are packed into the program.
+const pages = Bun.spawn(["pnpm", "run", "build"], {
+  cwd: resolve(import.meta.dir, "../../../packages/app-ui"),
+  stderr: "inherit",
+  stdout: "inherit",
+});
+if ((await pages.exited) !== 0) throw new Error("The app's pages couldn't be built");
 const processResult = Bun.spawn([
   "bun",
   "build",
-  resolve(import.meta.dir, "../../daemon/src/index.ts"),
+  resolve(import.meta.dir, "../sidecar/index.ts"),
   "--compile",
   "--no-compile-autoload-dotenv",
   "--no-compile-autoload-bunfig",
   `--target=${bunTarget}`,
   `--outfile=${output}`,
 ], { stderr: "inherit", stdout: "inherit" });
-if ((await processResult.exited) !== 0) throw new Error("Daemon sidecar compilation failed");
+if ((await processResult.exited) !== 0) throw new Error("The desktop program couldn't be compiled");

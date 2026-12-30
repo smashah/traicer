@@ -92,6 +92,7 @@ const explain = (error: unknown): string => {
   if (name === "AccessDenied" || $metadata?.httpStatusCode === 401 || $metadata?.httpStatusCode === 403) {
     return "That key can't write to this bucket. It needs permission to read and write objects in it.";
   }
+  if ($metadata?.httpStatusCode === 507) return "That storage is full. Make some room, or use another bucket.";
   return "Traicer couldn't reach that storage. Check the address, the region and your connection.";
 };
 
