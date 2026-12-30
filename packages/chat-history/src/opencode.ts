@@ -1,7 +1,8 @@
-import { Database } from "bun:sqlite";
+import { constants, Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { lstat, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { addContent, type ChatBuilder, createChatBuilder } from "./chat-builder";
 import { chatKeyFor } from "./chat-key";
@@ -31,9 +32,11 @@ const MAX_JSON_BYTES = 64 * 1024 * 1024;
  * SQLite would create them, so the database is opened as fixed instead.
  */
 const openDatabase = (path: string): Database => {
-  const address = `file:${encodeURI(path).replaceAll("?", "%3f").replaceAll("#", "%23")}`;
+  const address = pathToFileURL(path);
   const isInUse = existsSync(`${path}-wal`) && existsSync(`${path}-shm`);
-  const database = new Database(`${address}?${isInUse ? "mode=ro" : "immutable=1"}`, { readonly: true });
+  address.search = isInUse ? "mode=ro" : "immutable=1";
+  // SQLite builds differ on whether they interpret file: URIs by default.
+  const database = new Database(address.href, constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI);
   database.exec("PRAGMA query_only = ON; PRAGMA busy_timeout = 2000;");
   return database;
 };
