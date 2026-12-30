@@ -86,6 +86,8 @@ jobs:
           cache: pnpm
           registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
+      - name: Build the dashboard assets imported by the CLI
+        run: pnpm --filter @traice/app-ui build
       - run: pnpm --filter @traice-market/traicer test
       - run: pnpm --filter @traice-market/traicer typecheck
       - run: pnpm --filter @traice-market/traicer build
