@@ -222,6 +222,11 @@ export const createFoundChatStore = (db: BunSQLiteDatabase<typeof operationalSch
           .set({ choice: null })
           .where(and(eq(foundChats.project, project), eq(foundChats.choice, "selected")))
           .run();
+        // Chats that are waiting their turn to be saved stop waiting too.
+        tx.update(foundChats)
+          .set({ saveState: null })
+          .where(and(eq(foundChats.project, project), eq(foundChats.saveState, "queued")))
+          .run();
       });
     },
     leftOutProjects,
