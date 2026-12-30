@@ -436,8 +436,25 @@ export const startLocalApp = (options: LocalAppOptions) => {
   app.post("/api/files", async (context) => {
     const { body } = context.req.raw;
     if (!body) throw new ChatProblem("not_an_export");
-    const added = await library.addFile(body as unknown as AsyncIterable<Uint8Array>);
-    return context.json({ chats: added.chats.length, ignored: added.ignored, source: added.chats[0]?.source });
+    // Start reading the request before opening the encrypted working files.
+    const reader = body.getReader();
+    try {
+      const first = await reader.read();
+      if (first.done) throw new ChatProblem("not_an_export");
+      async function* chunks(initial: Uint8Array): AsyncGenerator<Uint8Array> {
+        yield initial;
+        for (;;) {
+          const next = await reader.read();
+          if (next.done) return;
+          yield next.value;
+        }
+      }
+      const added = await library.addFile(chunks(first.value));
+      return context.json({ chats: added.chats.length, ignored: added.ignored, source: added.chats[0]?.source });
+    } finally {
+      await reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    }
   });
 
   app.post("/api/storage", async (context) => {

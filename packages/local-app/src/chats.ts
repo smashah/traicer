@@ -192,7 +192,11 @@ export const createChatLibrary = (options: {
     },
     addFile: async (upload: AsyncIterable<Uint8Array>): Promise<AddedExport> => {
       const added = await shelf.add(upload, MAX_UPLOAD_BYTES);
-      store(added.chats, Date.now());
+      // Large exports can exceed SQLite's parameter limit in a single insert.
+      const seenAt = Date.now();
+      for (let start = 0; start < added.chats.length; start += BATCH) {
+        store(added.chats.slice(start, start + BATCH), seenAt);
+      }
       return added;
     },
     changeWords: (change: "add" | "remove", word: string, chatKey?: string): void => {
