@@ -1,6 +1,6 @@
 import type { CaptureBootstrapV1, CaptureBootstrapV2 } from "@traice/api-contract";
 import { resolve } from "node:path";
-import { createCaptureEngine } from "@traice/capture-core";
+import { createCaptureEngine, resignPendingManifests } from "@traice/capture-core";
 import {
   base64UrlToBytes,
   bytesToBase64Url,
@@ -14,7 +14,6 @@ import type {
   AgentInstructionsSetting,
   CanonicalTrace,
   CapturePolicyV1,
-  SignedSafeManifest,
   WithheldAgentInstructions,
 } from "@traice/domain";
 import {
@@ -716,23 +715,12 @@ export const createCaptureRuntime = (
     reconcile: async () => {
       if (!bootstrap.marketplace.credential) return 0;
       try {
-        for (const signed of state.pendingManifests()) {
-          if (
-            signed.manifest.deviceId === bootstrap.deviceId
-            && signed.manifest.capturePolicyId === bootstrap.policy.capturePolicyId
-            && signed.manifest.policyVersion === bootstrap.policy.policyVersion
-          ) continue;
-          const manifest = {
-            ...signed.manifest,
-            capturePolicyId: bootstrap.policy.capturePolicyId,
-            deviceId: bootstrap.deviceId,
-            policyVersion: bootstrap.policy.policyVersion,
-          } as SignedSafeManifest["manifest"];
-          state.replacePendingManifest({
-            manifest,
-            signature: await signBytes(bootstrap.signingPrivateKey, canonicalBytes(manifest)),
-          });
-        }
+        await resignPendingManifests(state, {
+          capturePolicyId: bootstrap.policy.capturePolicyId,
+          deviceId: bootstrap.deviceId,
+          policyVersion: bootstrap.policy.policyVersion,
+          signingPrivateKey: bootstrap.signingPrivateKey,
+        });
         const pending = state.pendingManifests().length;
         const committed = await state.reconcile(remoteSink);
         if (pending === 0) await marketplace.workQueue();

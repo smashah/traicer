@@ -10,7 +10,7 @@ import {
   discoverWranglerIdentity,
   parseCloudflareAccountId,
   type CloudflareAccountId,
-} from "./cloudflare";
+} from "@traice/local-app/cloudflare";
 import {
   agentInstructionsSetting,
   createBootstrap,
@@ -28,7 +28,7 @@ import {
   removeUnreachableRuntimeDescriptor,
   runtimeDescriptorExists,
 } from "./daemon-locator";
-import { agreeRecordingRules, readSetupProgress } from "./device-connection";
+import { agreeRecordingRules, readSetupProgress } from "@traice/local-app/device-connection";
 import { createHarnessLaunch } from "./harness";
 import { waitForDaemonReady, waitForDaemonStop } from "./lifecycle";
 import { createLocalOwnerAccess, parseTraceFilters } from "./local-owner-access";

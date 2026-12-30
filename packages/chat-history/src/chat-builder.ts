@@ -42,6 +42,8 @@ export const createChatBuilder = (source: HistorySource) => {
   let group: string | undefined;
   let outputTokens = 0;
   let largestInput = 0;
+  let now: number | undefined;
+  const answeredAt = new Set<number>();
 
   const spend = (amount: number): void => {
     characters += amount;
@@ -80,11 +82,13 @@ export const createChatBuilder = (source: HistorySource) => {
       messages.push({ parts: [part], role });
     }
     group = messageGroup;
+    if (role === "assistant" && now !== undefined) answeredAt.add(now);
   };
 
   return {
     at: (time: number | undefined): void => {
       if (time === undefined) return;
+      now = time;
       startedAt = startedAt === undefined ? time : Math.min(startedAt, time);
       endedAt = endedAt === undefined ? time : Math.max(endedAt, time);
     },
@@ -147,6 +151,7 @@ export const createChatBuilder = (source: HistorySource) => {
         }
       }
       return {
+        answeredAt: [...answeredAt],
         endedAt: new Date(endedAt ?? fallback.endedAt).toISOString(),
         instructions: [...instructions],
         messages,

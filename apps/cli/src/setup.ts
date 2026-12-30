@@ -1,16 +1,16 @@
 import { hostname } from "node:os";
 
-import { discoverWranglerIdentity, findWranglerExecutables } from "./cloudflare";
+import { discoverWranglerIdentity, findWranglerExecutables } from "@traice/local-app/cloudflare";
 import { updateTraicerConfig, type TraicerConfig } from "./config";
 import {
   requestDevice,
   waitForApproval,
   type SetupProgress,
-} from "./device-connection";
+} from "@traice/local-app/device-connection";
 import { hasLocalSecret, saveLocalSecrets } from "./local-secrets";
 import { createScaffold, encryptWithVarlock, readExistingScaffold } from "./scaffold";
 import { openSetupPage, type SetupPage } from "./setup-page";
-import { checkStorage, parseStorageDetails, type StorageDetails } from "./storage-details";
+import { checkStorage, parseStorageDetails, type StorageDetails } from "@traice/local-app/storage-details";
 
 const STORAGE_WAIT_MS = 30 * 60_000;
 const SYSTEM_NAMES: Partial<Record<NodeJS.Platform, string>> = { darwin: "macOS", linux: "Linux", win32: "Windows" };

@@ -27,8 +27,10 @@
   },
   "devDependencies": {
     "@traice/api-contract": "workspace:*",
+    "@traice/app-ui": "workspace:*",
     "@traice/crypto": "workspace:*",
     "@traice/domain": "workspace:*",
+    "@traice/local-app": "workspace:*",
     "@traice/marketplace-client": "workspace:*",
     "@traice/privacy-pipeline": "workspace:*",
     "@traice/session-labels": "workspace:*",

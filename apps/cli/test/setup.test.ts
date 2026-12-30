@@ -14,12 +14,12 @@ import {
   recordedEndpoints,
   requestDevice,
   waitForApproval,
-} from "../src/device-connection";
+} from "@traice/local-app/device-connection";
 import { hasLocalSecret, saveLocalSecrets } from "../src/local-secrets";
 import { createScaffold } from "../src/scaffold";
 import { formatSetupProgress } from "../src/setup";
 import { openSetupPage, type SetupPage } from "../src/setup-page";
-import { parseStorageDetails, StorageProblem } from "../src/storage-details";
+import { parseStorageDetails, StorageProblem } from "@traice/local-app/storage-details";
 
 const keys = await generateDeviceSigningKeyPair();
 const encryptSecret = async (value: string) => `varlock("${Buffer.from(value).toString("base64")}")`;

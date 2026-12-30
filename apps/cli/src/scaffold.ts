@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { bytesToBase64Url, generateDeviceSigningKeyPair } from "@traice/crypto";
 
-import { parseCloudflareAccountId, type CloudflareAccountId } from "./cloudflare";
+import { parseCloudflareAccountId, type CloudflareAccountId } from "@traice/local-app/cloudflare";
 import { readTraicerConfig, type Provider, type StorageProvider, type TraicerConfig } from "./config";
 
 export interface InitOptions {

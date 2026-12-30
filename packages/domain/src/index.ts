@@ -133,6 +133,8 @@ export interface RedactionReport {
 
 /** One saved chat, turned into messages but not yet stripped or redacted. */
 export interface ImportedChat {
+  /** When each answer arrived, to match a chat with older live recordings. Never saved. */
+  readonly answeredAt?: readonly number[];
   /** When the last message was written. */
   readonly endedAt: string;
   /** The person's own instruction files, notes and skill lists. Held back, never part of the chat. */

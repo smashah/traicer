@@ -698,6 +698,33 @@ export const openOperationalState = (path: string) => {
       });
       recordEvent("manifest.tombstoned", { deleted: true });
     },
+    /** Any trace that reached the seller's storage, sent to Traice or not. */
+    savedTrace: (
+      traceId: string
+    ): { readonly ciphertextHash: string; readonly clientManifestId?: string; readonly isOnTraice: boolean } | undefined => {
+      const row = db
+        .select({
+          ciphertextHash: traceLifecycle.ciphertextHash,
+          clientManifestId: traceLifecycle.clientManifestId,
+          committedAt: manifestOutbox.committedAt,
+        })
+        .from(traceLifecycle)
+        .leftJoin(manifestOutbox, eq(manifestOutbox.clientManifestId, traceLifecycle.clientManifestId))
+        .where(eq(traceLifecycle.traceId, traceId))
+        .get();
+      if (!row?.ciphertextHash) return undefined;
+      return {
+        ciphertextHash: row.ciphertextHash,
+        ...(row.clientManifestId ? { clientManifestId: row.clientManifestId } : {}),
+        isOnTraice: row.committedAt !== null,
+      };
+    },
+    traceTotal: (provenance?: TraceProvenance): number =>
+      db
+        .select({ value: count() })
+        .from(traceLifecycle)
+        .where(provenance ? eq(traceLifecycle.provenance, provenance) : undefined)
+        .get()?.value ?? 0,
     traceObject: (
       traceId: string
     ):

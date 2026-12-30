@@ -305,3 +305,34 @@ export const createCaptureEngine = (
       ),
   };
 };
+
+/**
+ * Summaries saved before an account was connected carry this computer's own
+ * placeholder names. Traice only takes them signed with the names it gave out.
+ */
+export const resignPendingManifests = async (
+  store: {
+    readonly pendingManifests: () => readonly SignedSafeManifest[];
+    readonly replacePendingManifest: (signed: SignedSafeManifest) => void;
+  },
+  account: {
+    readonly capturePolicyId: string;
+    readonly deviceId: string;
+    readonly policyVersion: string;
+    readonly signingPrivateKey: string;
+  }
+): Promise<void> => {
+  const { signingPrivateKey, ...names } = account;
+  for (const signed of store.pendingManifests()) {
+    if (
+      signed.manifest.deviceId === names.deviceId
+      && signed.manifest.capturePolicyId === names.capturePolicyId
+      && signed.manifest.policyVersion === names.policyVersion
+    ) continue;
+    const manifest = { ...signed.manifest, ...names } satisfies SafeManifest;
+    store.replacePendingManifest({
+      manifest,
+      signature: await signBytes(signingPrivateKey, canonicalBytes(manifest)),
+    });
+  }
+};

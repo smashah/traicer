@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import { parseCloudflareAccountId } from "../src/cloudflare";
+import { parseCloudflareAccountId } from "@traice/local-app/cloudflare";
 import { createBootstrap, daemonEnvironment, readTraicerConfig } from "../src/config";
 import { createScaffold, upgradeManagedSecretSchema } from "../src/scaffold";
 
