@@ -82,6 +82,12 @@ importers:
       '@traice/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@traice/marketplace-client':
+        specifier: workspace:*
+        version: link:../../packages/marketplace-client
+      '@traice/privacy-pipeline':
+        specifier: workspace:*
+        version: link:../../packages/privacy-pipeline
       '@traice/session-labels':
         specifier: workspace:*
         version: link:../../packages/session-labels

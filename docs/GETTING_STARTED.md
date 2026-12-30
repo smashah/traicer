@@ -28,6 +28,8 @@ Use the CLI for file-based configuration, automated initialization, Alchemy stor
 
 ## CLI path
 
+The quickest way is `bunx @traice-market/traicer setup`, which does everything below in one go. See the [CLI reference](CLI.md#traicer-setup). To do each part yourself:
+
 ```sh
 bunx @traice-market/traicer init \
   --storage cloudflare-r2
@@ -37,7 +39,7 @@ Initialization is AI-provider agnostic: the generated configuration includes bot
 
 If Wrangler is installed and authenticated, Traicer tries to list the public Cloudflare accounts returned by `wrangler whoami --json`. Choose the account ID to write into the R2 endpoint and generated Alchemy stack. If Wrangler is unavailable, enter the public account ID manually or pass it with `--account-id`. Alchemy authenticates independently when you deploy.
 
-Edit `~/.config/traicer/.env.local` and fill the storage credential fields. Fill the marketplace credential when you have an account; otherwise leave it empty. Leave generated `varlock(...)` references unchanged, then run:
+Edit `~/.config/traicer/.env.local` and fill the storage credential fields. Leave the marketplace credential empty; `traicer setup` fills it in when you connect an account. Leave generated `varlock(...)` references unchanged, then run:
 
 ```sh
 bunx @traice-market/traicer secrets

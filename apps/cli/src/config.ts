@@ -23,6 +23,8 @@ export interface TraicerConfig {
   };
   readonly marketplace: {
     readonly apiBaseUrl: string;
+    /** Set once this computer is connected to an account and its recording rules are agreed. */
+    readonly recordingRules?: { readonly capturePolicyId: string; readonly policyVersion: string };
   };
   readonly privacy?: { readonly agentInstructions?: AgentInstructionsSetting };
   readonly schema: "traicer.config/2";
@@ -92,26 +94,43 @@ export const parseAgentInstructionsSetting = (value: unknown): AgentInstructions
 export const agentInstructionsSetting = (config: TraicerConfig): AgentInstructionsSetting =>
   parseAgentInstructionsSetting(config.privacy?.agentInstructions ?? "on-request");
 
-export const saveAgentInstructionsSetting = async (
+export const updateTraicerConfig = async (
   directory: string,
-  agentInstructions: AgentInstructionsSetting
-): Promise<void> => {
+  change: (config: TraicerConfig) => TraicerConfig
+): Promise<TraicerConfig> => {
   const path = resolve(directory, "traicer.config.json");
   const config = JSON.parse(await readFile(path, "utf8")) as TraicerConfig;
   if (config.schema !== "traicer.config/2") {
     throw new Error("This configuration is from an older Traicer; run `traicer init` in a new directory");
   }
-  const next = { ...config, privacy: { ...config.privacy, agentInstructions } };
+  const next = change(config);
   const temporary = `${path}.${crypto.randomUUID()}.tmp`;
   await writeFile(temporary, `${JSON.stringify(next, null, 2)}\n`, { flag: "wx" });
   await rename(temporary, path);
+  return next;
 };
+
+export const saveAgentInstructionsSetting = async (
+  directory: string,
+  agentInstructions: AgentInstructionsSetting
+): Promise<void> => {
+  await updateTraicerConfig(directory, (config) => ({
+    ...config,
+    privacy: { ...config.privacy, agentInstructions },
+  }));
+};
+
+const MINIMUM_ALIAS_LENGTH = 8;
+
+/** Traice refuses a storage nickname under eight characters, which "aws-s3" is. */
+const storageNickname = (alias: string): string =>
+  alias.length < MINIMUM_ALIAS_LENGTH ? `seller-${alias}` : alias;
 
 export const createBootstrap = (config: TraicerConfig): BootstrapV2 => ({
   capture: {
     agentInstructions: agentInstructionsSetting(config),
     adapters: config.capture.adapters.map((adapter) => ({ ...adapter, allowedPaths: [...adapter.allowedPaths] })),
-    bucketAlias: config.storage.bucketAlias,
+    bucketAlias: storageNickname(config.storage.bucketAlias),
     deviceId: config.device.id,
     ...(config.capture.legacyClient ? {
       legacyAdapterCapability: requiredSecret("TRAICER_ADAPTER_CAPABILITY"),
@@ -124,9 +143,9 @@ export const createBootstrap = (config: TraicerConfig): BootstrapV2 => ({
         : {}),
     },
     policy: {
-      capturePolicyId: "strict-default",
+      capturePolicyId: config.marketplace.recordingRules?.capturePolicyId ?? "strict-default",
       pipelineVersion: "otel-genai/1",
-      policyVersion: "1",
+      policyVersion: config.marketplace.recordingRules?.policyVersion ?? "1",
       redactionProfile: "strict-default",
     },
     signerKeyId: config.device.signerKeyId,

@@ -19,6 +19,7 @@ import {
   readTraicerConfig,
   saveAgentInstructionsSetting,
   requiredSecret,
+  updateTraicerConfig,
   type StorageProvider,
   type TraicerConfig,
 } from "./config";
@@ -27,6 +28,7 @@ import {
   removeUnreachableRuntimeDescriptor,
   runtimeDescriptorExists,
 } from "./daemon-locator";
+import { agreeRecordingRules, readSetupProgress } from "./device-connection";
 import { createHarnessLaunch } from "./harness";
 import { waitForDaemonReady, waitForDaemonStop } from "./lifecycle";
 import { createLocalOwnerAccess, parseTraceFilters } from "./local-owner-access";
@@ -46,6 +48,7 @@ import {
   upgradeManagedSecretSchema,
   varlockCommand,
 } from "./scaffold";
+import { connectThisComputer, formatSetupProgress, HOW_TO_RECORD } from "./setup";
 import {
   createServiceClient,
   formatInstructions,
@@ -393,10 +396,10 @@ const stopResolved = async () => {
   console.log("Traicer stopped");
 };
 
-const help = () => console.log(`Traicer ${packageJson.version}\n\nUsage:\n  traicer init [--storage cloudflare-r2|aws-s3|existing-s3] [options]\n  traicer reset [--directory <path>] [--yes] [--state-store]\n  traicer secrets [--directory <path>]\n  traicer start [--directory <path>] [--detach]\n  traicer stop [--directory <path>]\n  traicer traces list [--limit <count>] [--offset <count>] [--json]\n  traicer traces show <trace-id|object-key> [--json]\n  traicer traces export <trace-id|object-key> --output <path> [--force]\n  traicer traces cache status|clear [--json]\n  traicer explore\n  traicer status [--json]\n  traicer urls [--reveal] [--json]\n  traicer instructions [--reveal] [--json]\n\nInit options:\n  --account-id <id>       Cloudflare account ID for R2\n  --bucket <name>         Bucket name (required for existing S3)\n  --deploy                Confirm and run the Alchemy deployment\n  --directory <path>      Config directory (default: ~/.config/traicer)\n  --endpoint <url>        Existing S3-compatible endpoint\n  --marketplace-url <url> Traice Market API base URL\n  --region <region>       AWS/signing region (default: us-east-1)\n  --yes                   Accept safe defaults; never implies --deploy\n\nReset options:\n  --state-store           Also remove Alchemy's account-level Cloudflare state store\n  --yes                   Confirm destruction without prompting\n\nTraicer generates Anthropic and OpenAI route configuration over one seller-owned storage bucket.\n`);
+const help = () => console.log(`Traicer ${packageJson.version}\n\nUsage:\n  traicer setup [--no-account] [--create-bucket <name>] [--name <computer>] [--reconnect] [--no-open] [--directory <path>]\n  traicer init [--storage cloudflare-r2|aws-s3|existing-s3] [options]\n  traicer reset [--directory <path>] [--yes] [--state-store]\n  traicer secrets [--directory <path>]\n  traicer start [--directory <path>] [--detach]\n  traicer stop [--directory <path>]\n  traicer traces list [--limit <count>] [--offset <count>] [--json]\n  traicer traces show <trace-id|object-key> [--json]\n  traicer traces export <trace-id|object-key> --output <path> [--force]\n  traicer traces cache status|clear [--json]\n  traicer explore\n  traicer status [--json]\n  traicer urls [--reveal] [--json]\n  traicer instructions [--reveal] [--json]\n\nSetup does everything in one go: storage, account, recording rules and a test run. It's safe to run again.\n\nInit options:\n  --account-id <id>       Cloudflare account ID for R2\n  --bucket <name>         Bucket name (required for existing S3)\n  --deploy                Confirm and run the Alchemy deployment\n  --directory <path>      Config directory (default: ~/.config/traicer)\n  --endpoint <url>        Existing S3-compatible endpoint\n  --marketplace-url <url> Traice Market API base URL\n  --region <region>       AWS/signing region (default: us-east-1)\n  --yes                   Accept safe defaults; never implies --deploy\n\nReset options:\n  --state-store           Also remove Alchemy's account-level Cloudflare state store\n  --yes                   Confirm destruction without prompting\n\nTraicer generates Anthropic and OpenAI route configuration over one seller-owned storage bucket.\n`);
 
 const withResolvedSecrets = async (
-  internalCommand: "__explore" | "__project" | "__run" | "__service" | "__stop" | "__traces",
+  internalCommand: "__explore" | "__project" | "__rules" | "__run" | "__service" | "__setup-result" | "__stop" | "__traces",
   forwardedArgs = args.slice(1)
 ) => {
   const directory = resolve(flag("--directory") ?? defaultDirectory);
@@ -405,6 +408,75 @@ const withResolvedSecrets = async (
     ...varlockCommand("run"), "--path", directory, "--inject", "vars", "--",
     process.execPath, import.meta.path, internalCommand, ...forwardedArgs,
   ], process.cwd());
+};
+
+const SETUP_RESULT_ATTEMPTS = 15;
+
+const setup = async () => {
+  const directory = resolve(flag("--directory") ?? defaultDirectory);
+  const createBucket = flag("--create-bucket");
+  const name = flag("--name");
+  if (hasFlag("--create-bucket") && (!createBucket || createBucket.startsWith("--"))) {
+    throw new Error("Pass a name for the new bucket: --create-bucket my-coding-sessions");
+  }
+  const { changed, isConnected, page, setupUrl } = await connectThisComputer({
+    ...(createBucket ? { createBucket } : {}),
+    connectAccount: !hasFlag("--no-account"),
+    directory,
+    marketplaceApiBaseUrl: flag("--marketplace-url") ?? "https://api.traice.market",
+    ...(name ? { name } : {}),
+    openBrowser: !hasFlag("--no-open") && !process.env.SSH_CONNECTION && !process.env.CI,
+    reconnect: hasFlag("--reconnect"),
+    version: packageJson.version,
+  });
+  try {
+    const stage = async (internalCommand: Parameters<typeof withResolvedSecrets>[0]) => {
+      await withResolvedSecrets(internalCommand, ["--directory", directory]);
+      return process.exitCode === 0 || process.exitCode === undefined;
+    };
+    if (isConnected && !await stage("__rules")) return;
+    if (changed && !await stage("__stop")) return;
+    const child = await run([process.execPath, import.meta.path, "start", "--detach", "--directory", directory]);
+    if (child !== 0) throw new Error("Traicer is connected but couldn't start recording. Run `traicer start` to see why.");
+    if (isConnected) await stage("__setup-result");
+    else console.log(`Traicer is recording to your storage. Run \`traicer setup\` again when you want to connect a Traice account.\n${HOW_TO_RECORD}`);
+    if (page) {
+      page.finish(setupUrl);
+      // Long enough for the page to notice, so it doesn't end on "waiting".
+      await Bun.sleep(4000);
+    }
+  } finally {
+    await page?.stop();
+  }
+};
+
+const rulesResolved = async () => {
+  const directory = resolve(flag("--directory") ?? defaultDirectory);
+  const config = await readTraicerConfig(directory);
+  const recordingRules = await agreeRecordingRules(config, {
+    credential: requiredSecret("TRAICER_MARKETPLACE_CREDENTIAL"),
+    signingPrivateKey: requiredSecret("TRAICER_SIGNING_PRIVATE_KEY"),
+  }).catch(() => {
+    throw new Error("Traice didn't accept this computer. If you removed it from your account, run `traicer setup --reconnect`.");
+  });
+  await updateTraicerConfig(directory, (current) => ({
+    ...current,
+    marketplace: { ...current.marketplace, recordingRules },
+  }));
+};
+
+const setupResultResolved = async () => {
+  const directory = resolve(flag("--directory") ?? defaultDirectory);
+  const config = await readTraicerConfig(directory);
+  const credential = requiredSecret("TRAICER_MARKETPLACE_CREDENTIAL");
+  let progress = await readSetupProgress(config.marketplace.apiBaseUrl, credential);
+  // The background service reports the storage check and test run just after it starts.
+  for (let attempt = 0; attempt < SETUP_RESULT_ATTEMPTS && !(progress?.steps.dryRun && progress.steps.storage); attempt += 1) {
+    await Bun.sleep(1000);
+    progress = await readSetupProgress(config.marketplace.apiBaseUrl, credential);
+  }
+  if (!progress) throw new Error("Traicer is running, but Traice didn't answer. Run `traicer status` in a minute.");
+  console.log(formatSetupProgress(progress));
 };
 
 const exploreResolved = async () => {
@@ -689,6 +761,9 @@ const privacy = async () => {
 
 try {
   if (command === "init") await initialize();
+  else if (command === "setup") await setup();
+  else if (command === "__rules") await rulesResolved();
+  else if (command === "__setup-result") await setupResultResolved();
   else if (command === "privacy") await privacy();
   else if (command === "reset") await reset();
   else if (command === "project") await withResolvedSecrets("__project");
