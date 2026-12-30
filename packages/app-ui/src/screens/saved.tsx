@@ -4,7 +4,7 @@ import { useState } from "react";
 import { get, messageOf, post } from "../api";
 import { address, useAction, useLoad, useOverview, usePlace } from "../state";
 import { Badge, Button, Choices, Dialog, Empty, Failed, LinkButton, Page, Problem, Section, Skeleton } from "../ui";
-import { moment, number, removedList, toolName } from "../words";
+import { folderName, moment, number, removedList, toolName } from "../words";
 
 const PAGE = 50;
 const ROLES = { assistant: "AI", tool: "Result", tool_call: "AI used", user: "You" } as const;
@@ -63,10 +63,10 @@ export function SavedTraces() {
         {list.error ? <Failed onRetry={list.reload}>{list.error}</Failed> : list.data ? (
           <>
             {list.data.traces.map((trace) => (
-              <div className="row" key={trace.traceId}>
+              <div className="row trace" key={trace.traceId}>
                 <a className="row-link" href={address("saved", { rest: trace.traceId })}>
                   <span className="row-text">
-                    <span className="row-title">{toolName(trace.client)}</span>
+                    <span className="row-title">{trace.project ? `${folderName(trace.project)}, ${toolName(trace.client)}` : toolName(trace.client)}</span>
                     <span className="row-detail">{moment(trace.capturedAt)} · {trace.isOnTraice ? "In your storage, summary sent" : TRACE_STATE[trace.state] ?? "In your storage"}</span>
                   </span>
                   <span className="row-badges"><OriginBadge provenance={trace.provenance} /></span>

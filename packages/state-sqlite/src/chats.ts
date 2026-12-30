@@ -295,6 +295,17 @@ export const createFoundChatStore = (db: BunSQLiteDatabase<typeof operationalSch
         .limit(limit)
         .all()
         .map(present),
+    /** The project each saved trace came from, for the ones whose chat is still here. */
+    projectsOf: (traceIds: readonly string[]): ReadonlyMap<string, string> =>
+      new Map(
+        db
+          .select({ project: foundChats.project, traceId: traceLifecycle.traceId })
+          .from(traceLifecycle)
+          .innerJoin(foundChats, eq(foundChats.chatKey, traceLifecycle.chatKey))
+          .where(inArray(traceLifecycle.traceId, [...traceIds]))
+          .all()
+          .flatMap(({ project, traceId }) => project ? [[traceId, project] as const] : [])
+      ),
     projects: (source?: HistorySource): readonly ProjectSummary[] =>
       db
         .select({

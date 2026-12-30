@@ -70,17 +70,25 @@ export const createSavedTraces = (options: {
       state.tombstoneTrace(traceId, trace.clientManifestId ?? traceId, "seller_requested");
       await cache.remove(trace.ciphertextHash);
     },
-    list: (limit: number, offset: number, provenance?: TraceProvenance): SavedTracePage => ({
-      total: state.traceTotal(provenance),
-      traces: state.traceInventory({ limit, offset, ...(provenance ? { provenance } : {}) }).map((trace) => ({
-        capturedAt: trace.capturedAt,
-        ...(trace.client ? { client: trace.client } : {}),
-        isOnTraice: trace.state === "committed",
-        provenance: trace.provenance,
-        state: trace.state,
-        traceId: trace.traceId,
-      })),
-    }),
+    list: (limit: number, offset: number, provenance?: TraceProvenance): SavedTracePage => {
+      const traces = state.traceInventory({ limit, offset, ...(provenance ? { provenance } : {}) });
+      const projects = state.chats.projectsOf(traces.map(({ traceId }) => traceId));
+      return {
+        total: state.traceTotal(provenance),
+        traces: traces.map((trace) => {
+          const project = projects.get(trace.traceId);
+          return {
+            capturedAt: trace.capturedAt,
+            ...(trace.client ? { client: trace.client } : {}),
+            isOnTraice: trace.state === "committed",
+            ...(project ? { project } : {}),
+            provenance: trace.provenance,
+            state: trace.state,
+            traceId: trace.traceId,
+          };
+        }),
+      };
+    },
     purge: cache.purge,
     read,
     view: async (computer: Computer, traceId: string): Promise<SavedTraceView> => {

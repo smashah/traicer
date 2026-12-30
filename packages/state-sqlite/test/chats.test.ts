@@ -75,6 +75,7 @@ describe("chats found on this computer", () => {
     expect(state.chats.get(key(1))?.status).toBe("saved");
     expect(state.chats.get(key(2))?.status).toBe("recorded");
     expect(state.chats.totals()).toMatchObject({ recorded: 1, saved: 1, selected: 1 });
+    expect(state.chats.projectsOf(["trace-1-imported_transcript", "gone"])).toEqual(new Map([["trace-1-imported_transcript", "/work/bakery"]]));
     expect(state.chats.queueSelected()).toBe(1);
     // Looking again, or a file that has grown, doesn't bring them back.
     state.chats.upsert([chat(1, { sizeBytes: 900 }), chat(2, { fileModifiedAt: 5_000 })], 2);

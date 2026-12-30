@@ -143,6 +143,8 @@ export interface SavedTrace {
   readonly capturedAt: string;
   readonly client?: string;
   readonly isOnTraice: boolean;
+  /** Known only while the chat it came from is still on this computer. Never part of the trace. */
+  readonly project?: string;
   readonly provenance: TraceProvenance;
   readonly state: string;
   readonly traceId: string;
