@@ -123,7 +123,7 @@ const escapeHtml = (value: string): string =>
 /** What the browser shows after signing in. It's a separate tab, so it holds no private data. */
 const returnPage = (title: string, message: string): string => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escapeHtml(title)}</title><link rel="stylesheet" href="/app.css"></head>
+<title>${escapeHtml(title)}</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/app.css"></head>
 <body><main class="lonely"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p></main></body></html>`;
 
 export const startLocalApp = (options: LocalAppOptions) => {

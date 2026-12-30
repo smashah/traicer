@@ -132,7 +132,10 @@ const redactString = (
 ): string => {
   let redacted = value;
   for (const detector of detectors) {
-    redacted = redacted.replace(detector.pattern, (...match: string[]) => {
+    redacted = redacted.replace(detector.pattern, (...found: unknown[]) => {
+      // After the groups come the position and the whole text. Read as a group, the
+      // position would be written into the trace beside the marker.
+      const match = found.slice(0, found.findIndex((item) => typeof item === "number")) as string[];
       const marker = increment(counts, detector.category);
       return detector.replace?.(match, marker) ?? marker;
     });

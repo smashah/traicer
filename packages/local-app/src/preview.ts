@@ -138,6 +138,8 @@ export const preparePreview = async (
     });
     await pause();
   }
+  // What was removed from instruction files isn't part of this chat, so it isn't counted here.
+  const removed = redactor.counts();
   for (const text of chat.instructions) redactor.holdBack(text);
   const shown = (index: number, isWhole: boolean): PreviewMessage => {
     const row = rows[index]!;
@@ -166,7 +168,7 @@ export const preparePreview = async (
       return indexes.map((index) => shown(index, isWhole));
     },
     picturesLeftOut: chat.picturesLeftOut,
-    removed: redactor.counts(),
+    removed,
     size,
     total: rows.length,
   };

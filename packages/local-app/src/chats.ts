@@ -109,8 +109,6 @@ export const createChatLibrary = (options: {
     return true;
   };
 
-  const forgetPreviews = () => previews.clear();
-
   const checkNext = async (): Promise<boolean> => {
     const row = chats.uncheckedSelected();
     if (!row) return false;
@@ -123,9 +121,9 @@ export const createChatLibrary = (options: {
           redactor.redact(message);
           await pause();
         }
+        const removed = redactor.counts();
         for (const text of chat.instructions) redactor.holdBack(text);
         const heldBack = redactor.agentInstructions().length;
-        const removed = redactor.counts();
         chats.recordCheck(row.chatKey, {
           messageCount: chat.messages.length,
           removed: { ...removed, ...(heldBack > 0 ? { AGENT_INSTRUCTIONS: heldBack } : {}) },
@@ -149,6 +147,15 @@ export const createChatLibrary = (options: {
       check = { ...check, total: Math.max(check.total, check.done + chats.totals().selected - chats.totals().selectedChecked) };
     }
     if (check.state === "running") check = { ...check, state: "idle" };
+  };
+
+  const startCheck = (): void => {
+    if (check.state === "running") return;
+    const { selected, selectedChecked } = chats.totals();
+    check = { done: 0, empty: 0, state: "running", total: selected - selectedChecked };
+    checking = runCheck().catch(() => {
+      check = { ...check, state: "idle" };
+    });
   };
 
   const title = async (row: FoundChatRow): Promise<string | undefined> => {
@@ -182,9 +189,12 @@ export const createChatLibrary = (options: {
       return added;
     },
     changeWords: (change: "add" | "remove", word: string, chatKey?: string): void => {
+      const hadResults = chats.totals().selectedChecked > 0;
       if (change === "add") chats.addWord(word, chatKey);
       else chats.removeWord(word, chatKey);
-      forgetPreviews();
+      previews.clear();
+      // The results on screen no longer match what would be saved, so work them out again.
+      if (hadResults) startCheck();
     },
     checkStatus: (): CheckStatus => check,
     close: async (): Promise<void> => {
@@ -235,14 +245,7 @@ export const createChatLibrary = (options: {
       return scanning;
     },
     scanStatus: (): ScanStatus => scan,
-    startCheck: (): void => {
-      if (check.state === "running") return;
-      const { selected, selectedChecked } = chats.totals();
-      check = { done: 0, empty: 0, state: "running", total: selected - selectedChecked };
-      checking = runCheck().catch(() => {
-        check = { ...check, state: "idle" };
-      });
-    },
+    startCheck,
     stopCheck: (): void => {
       if (check.state === "running") check = { ...check, state: "paused" };
     },

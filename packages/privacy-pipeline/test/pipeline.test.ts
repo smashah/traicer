@@ -5,6 +5,7 @@ import type { CapturePolicyV1, ObservedProviderExchange } from "@traice/domain";
 import {
   canonicalJson,
   containsKnownSecret,
+  createChatRedactor,
   redactExchange,
   stripTransportSecrets,
 } from "../src";
@@ -304,6 +305,16 @@ describe("privacy pipeline", () => {
 });
 
 describe("secret detection", () => {
+  test("puts back only the text around a secret, and nothing else", () => {
+    const { message } = createChatRedactor().redact({
+      parts: [{ content: "first line\nDB_PASSWORD=hunter-two-9\nAuthorization: Bearer abcdefghijklmnop1234\nend", type: "text" }],
+      role: "user",
+    });
+    expect(message.parts[0]?.content).toBe(
+      "first line\nDB_PASSWORD=<REDACTED:SECRET_VALUE:1>\nAuthorization: Bearer <REDACTED:AUTHORIZATION:1>\nend"
+    );
+  });
+
   const capture = (requestBody: unknown) => redactExchange({ ...observed, requestBody }, policy);
   const fake = "a1B2c3D4".repeat(5);
   // Assembled at run time so secret scanners do not flag this file.
