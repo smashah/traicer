@@ -21,6 +21,7 @@ import { type PreparedPreview, preparePreview } from "./preview";
 export type OperationalState = ReturnType<typeof openOperationalState>;
 
 const BATCH = 200;
+const CHECK_GROUP = 40;
 const TITLE_CHARACTERS = 140;
 const REMEMBERED_TITLES = 2_000;
 const TITLE_READS_AT_ONCE = 8;
@@ -109,10 +110,7 @@ export const createChatLibrary = (options: {
     return true;
   };
 
-  const checkNext = async (): Promise<boolean> => {
-    const row = chats.uncheckedSelected();
-    if (!row) return false;
-    const pause = createPause();
+  const checkOne = async (row: FoundChatRow, pause: () => Promise<void> | void): Promise<void> => {
     try {
       const chat = await readChat(row);
       if (!matchOlderRecordings(row, chat)) {
@@ -137,14 +135,23 @@ export const createChatLibrary = (options: {
       chats.setSaveState(row.chatKey, null, { failureCode: code });
     }
     check = { ...check, done: check.done + 1 };
-    return true;
   };
 
   const runCheck = async (): Promise<void> => {
+    // One for the whole run: most chats are too short to reach a pause of their own.
+    const pause = createPause();
     while (check.state === "running") {
-      if (!await checkNext()) break;
+      // Asked for in groups, because looking through thousands of chats for each next one is slow.
+      const group = chats.uncheckedSelected(CHECK_GROUP);
+      if (group.length === 0) break;
+      const { selected, selectedChecked } = chats.totals();
       // More can be chosen while this runs.
-      check = { ...check, total: Math.max(check.total, check.done + chats.totals().selected - chats.totals().selectedChecked) };
+      check = { ...check, total: check.done + selected - selectedChecked };
+      for (const row of group) {
+        if (check.state !== "running") return;
+        await checkOne(row, pause);
+        await pause();
+      }
     }
     if (check.state === "running") check = { ...check, state: "idle" };
   };

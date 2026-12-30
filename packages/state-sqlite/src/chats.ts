@@ -1,6 +1,7 @@
 import type { HistorySource } from "@traice/domain";
 import { and, asc, count, desc, eq, inArray, isNull, lt, max, min, ne, type SQL, sql, sum } from "drizzle-orm";
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { type ChatSaveState, chosenWords, foundChats, type operationalSchema, traceLifecycle } from "./schema";
 
@@ -58,6 +59,10 @@ export interface ChatCheck {
   readonly removed: Readonly<Record<string, number>>;
   readonly warnings: readonly string[];
 }
+
+type ChatTotal =
+  | "chats" | "failed" | "flagged" | "queued" | "recorded" | "saved" | "selected"
+  | "selectedBytes" | "selectedChecked" | "sizeBytes" | "skipped";
 
 const LEFT_OUT = "left_out";
 const KEYS_PER_QUERY = 500;
@@ -278,14 +283,13 @@ export const createFoundChatStore = (db: BunSQLiteDatabase<typeof operationalSch
           .run();
       }
     },
-    nextQueued: (): FoundChatRow | undefined => {
-      const row = select()
+    nextQueued: (limit: number): readonly FoundChatRow[] =>
+      select()
         .where(eq(foundChats.saveState, "queued"))
         .orderBy(desc(foundChats.endedAt), asc(foundChats.chatKey))
-        .limit(1)
-        .get();
-      return row ? present(row) : undefined;
-    },
+        .limit(limit)
+        .all()
+        .map(present),
     projects: (source?: HistorySource): readonly ProjectSummary[] =>
       db
         .select({
@@ -398,37 +402,52 @@ export const createFoundChatStore = (db: BunSQLiteDatabase<typeof operationalSch
       });
     },
     totals: () => {
-      const row = db
-        .select({
-          chats: count(),
-          endedAt: max(foundChats.endedAt),
-          failed: sql<number>`coalesce(sum(${status} = 'failed'), 0)`,
-          flagged: sql<number>`coalesce(sum(coalesce(${foundChats.choice}, '') = 'selected' and coalesce(json_array_length(${foundChats.warnings}), 0) > 0), 0)`,
-          queued: sql<number>`coalesce(sum(${status} in ('queued', 'saving')), 0)`,
-          recorded: sql<number>`coalesce(sum(${status} = 'recorded'), 0)`,
-          saved: sql<number>`coalesce(sum(${status} = 'saved'), 0)`,
-          selected: sql<number>`coalesce(sum(coalesce(${foundChats.choice}, '') = 'selected' and ${canStillSave}), 0)`,
-          selectedBytes: sql<number>`coalesce(sum(case when ${foundChats.choice} = 'selected' and ${canStillSave} then ${foundChats.sizeBytes} else 0 end), 0)`,
-          selectedChecked: sql<number>`coalesce(sum(coalesce(${foundChats.choice}, '') = 'selected' and ${foundChats.checkedAt} is not null and ${canStillSave}), 0)`,
-          sizeBytes: sum(foundChats.sizeBytes).mapWith(Number),
-          skipped: sql<number>`coalesce(sum(coalesce(${foundChats.choice}, '') = 'skipped'), 0)`,
-          startedAt: min(foundChats.startedAt),
-        })
-        .from(foundChats)
-        .get();
+      // The status is worked out once for each chat, however many sums use it.
+      const [row] = db.all<Record<ChatTotal | "endedAt" | "startedAt", number | null>>(sql`
+        with listed as (
+          select
+            ${foundChats.choice} as choice,
+            ${foundChats.checkedAt} is not null as is_checked,
+            ${foundChats.endedAt} as ended_at,
+            ${foundChats.sizeBytes} as size_bytes,
+            ${foundChats.startedAt} as started_at,
+            coalesce(json_array_length(${foundChats.warnings}), 0) > 0 as is_flagged,
+            ${status} as status
+          from ${foundChats}
+        ),
+        counted as (
+          select *, choice = 'selected' and status not in ('saved', 'recorded') as is_selected from listed
+        )
+        select
+          count(*) as chats,
+          max(ended_at) as endedAt,
+          sum(status = 'failed') as failed,
+          sum(is_selected and is_flagged) as flagged,
+          sum(status in ('queued', 'saving')) as queued,
+          sum(status = 'recorded') as recorded,
+          sum(status = 'saved') as saved,
+          sum(is_selected) as selected,
+          sum(case when is_selected then size_bytes else 0 end) as selectedBytes,
+          sum(is_selected and is_checked) as selectedChecked,
+          sum(size_bytes) as sizeBytes,
+          sum(choice = 'skipped') as skipped,
+          min(started_at) as startedAt
+        from counted
+      `);
+      const total = (name: ChatTotal): number => row?.[name] ?? 0;
       return {
-        chats: row?.chats ?? 0,
+        chats: total("chats"),
         endedAt: row?.endedAt ?? null,
-        failed: row?.failed ?? 0,
-        flagged: row?.flagged ?? 0,
-        queued: row?.queued ?? 0,
-        recorded: row?.recorded ?? 0,
-        saved: row?.saved ?? 0,
-        selected: row?.selected ?? 0,
-        selectedBytes: row?.selectedBytes ?? 0,
-        selectedChecked: row?.selectedChecked ?? 0,
-        sizeBytes: row?.sizeBytes ?? 0,
-        skipped: row?.skipped ?? 0,
+        failed: total("failed"),
+        flagged: total("flagged"),
+        queued: total("queued"),
+        recorded: total("recorded"),
+        saved: total("saved"),
+        selected: total("selected"),
+        selectedBytes: total("selectedBytes"),
+        selectedChecked: total("selectedChecked"),
+        sizeBytes: total("sizeBytes"),
+        skipped: total("skipped"),
         startedAt: row?.startedAt ?? null,
       };
     },
@@ -454,38 +473,40 @@ export const createFoundChatStore = (db: BunSQLiteDatabase<typeof operationalSch
           .all()
           .map(({ source, total: amount }) => [source, amount])
       ),
-    uncheckedSelected: (): FoundChatRow | undefined => {
-      const row = select()
+    uncheckedSelected: (limit: number): readonly FoundChatRow[] =>
+      select()
         .where(
           and(eq(foundChats.choice, "selected"), isNull(foundChats.checkedAt), sql`${status} = 'found'`)
         )
         .orderBy(desc(foundChats.endedAt), asc(foundChats.chatKey))
-        .limit(1)
-        .get();
-      return row ? present(row) : undefined;
-    },
+        .limit(limit)
+        .all()
+        .map(present),
     upsert: (chats: readonly FoundChat[], seenAt: number): void => {
       if (chats.length === 0) return;
-      db.transaction((tx) => {
-        for (const chat of chats) {
-          const { chatKey, project = null, ...seen } = chat;
-          const hasChanged = sql`(${foundChats.fileModifiedAt} <> ${chat.fileModifiedAt} or ${foundChats.sizeBytes} <> ${chat.sizeBytes})`;
-          tx.insert(foundChats)
-            .values({ ...seen, chatKey, project, seenAt })
-            .onConflictDoUpdate({
-              set: {
-                ...seen,
-                checkedAt: sql`case when ${hasChanged} then null else ${foundChats.checkedAt} end`,
-                project,
-                removed: sql`case when ${hasChanged} then null else ${foundChats.removed} end`,
-                seenAt,
-                warnings: sql`case when ${hasChanged} then null else ${foundChats.warnings} end`,
-              },
-              target: foundChats.chatKey,
-            })
-            .run();
-        }
-      });
+      const hasChanged = sql`(${foundChats.fileModifiedAt} <> excluded.file_modified_at or ${foundChats.sizeBytes} <> excluded.size_bytes)`;
+      const unlessChanged = (column: SQLiteColumn) => sql`case when ${hasChanged} then null else ${column} end`;
+      // A tool can hold the same chat twice, such as once archived. The last one wins.
+      const unique = [...new Map(chats.map((chat) => [chat.chatKey, chat])).values()];
+      db.insert(foundChats)
+        .values(unique.map(({ project = null, ...chat }) => ({ ...chat, project, seenAt })))
+        .onConflictDoUpdate({
+          set: {
+            checkedAt: unlessChanged(foundChats.checkedAt),
+            endedAt: sql`excluded.ended_at`,
+            fileModifiedAt: sql`excluded.file_modified_at`,
+            location: sql`excluded.location`,
+            project: sql`excluded.project`,
+            removed: unlessChanged(foundChats.removed),
+            seenAt: sql`excluded.seen_at`,
+            sizeBytes: sql`excluded.size_bytes`,
+            source: sql`excluded.source`,
+            startedAt: sql`excluded.started_at`,
+            warnings: unlessChanged(foundChats.warnings),
+          },
+          target: foundChats.chatKey,
+        })
+        .run();
     },
     words: (chatKey = ""): readonly string[] =>
       db

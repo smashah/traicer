@@ -100,42 +100,50 @@ async function* fileBytes(handle: FileHandle): AsyncGenerator<Buffer> {
   }
 }
 
-/** Codex squeezes chats it has archived. This opens them a piece at a time. */
-async function* unsqueezedBytes(handle: FileHandle): AsyncGenerator<Buffer> {
-  const zstd = createZstdDecompress() as unknown as Transform;
+/**
+ * Sends bytes through an unpacker and gives back what comes out. Stopping early,
+ * which is what happens to a file that grows too much, has to let go of both ends.
+ */
+export async function* unpack(chunks: AsyncIterable<Buffer>, unpacker: Transform): AsyncGenerator<Buffer> {
   let failure: unknown;
+  let hasStopped = false;
+  let letGo = (): void => undefined;
   const feed = (async () => {
     try {
-      for await (const chunk of fileBytes(handle)) {
-        if (zstd.destroyed) return;
-        if (!zstd.write(chunk)) await new Promise<void>((settle) => {
-          const done = () => {
-            zstd.off("drain", done);
-            zstd.off("close", done);
-            settle();
-          };
-          zstd.once("drain", done);
-          zstd.once("close", done);
-        });
+      for await (const chunk of chunks) {
+        if (hasStopped) return;
+        if (!unpacker.write(chunk)) {
+          await new Promise<void>((settle) => {
+            letGo = settle;
+            unpacker.once("drain", settle);
+          });
+        }
       }
-      zstd.end();
+      if (!hasStopped) unpacker.end();
     } catch (error) {
       failure = error;
-      zstd.destroy();
+      unpacker.destroy(error instanceof Error ? error : new Error("The file couldn't be read"));
     }
   })();
-  let total = 0;
   try {
-    for await (const chunk of zstd as AsyncIterable<Buffer>) {
-      total += chunk.length;
-      if (total > MAX_FILE_BYTES) throw new ChatProblem("too_big");
-      yield chunk;
-    }
+    yield* unpacker as AsyncIterable<Buffer>;
   } finally {
-    zstd.destroy();
+    hasStopped = true;
+    letGo();
+    unpacker.destroy();
     await feed;
   }
   if (failure) throw failure;
+}
+
+/** Codex squeezes chats it has archived. This opens them a piece at a time. */
+async function* unsqueezedBytes(handle: FileHandle): AsyncGenerator<Buffer> {
+  let total = 0;
+  for await (const chunk of unpack(fileBytes(handle), createZstdDecompress() as unknown as Transform)) {
+    total += chunk.length;
+    if (total > MAX_FILE_BYTES) throw new ChatProblem("too_big");
+    yield chunk;
+  }
 }
 
 export const isSqueezed = (path: string): boolean => path.endsWith(".zst");

@@ -1,6 +1,7 @@
 import type { Transform } from "node:stream";
 import { createInflateRaw } from "node:zlib";
 
+import { unpack } from "./files";
 import { ChatProblem } from "./problem";
 
 export interface RandomAccess {
@@ -136,40 +137,14 @@ export async function* unzip(file: RandomAccess, entry: ZipEntry): AsyncGenerato
     return;
   }
 
-  const inflate = createInflateRaw() as unknown as Transform;
-  let failure: unknown;
-  const feed = (async () => {
-    try {
-      for await (const chunk of packed()) {
-        if (inflate.destroyed) return;
-        if (!inflate.write(chunk)) await new Promise<void>((settle) => {
-          const done = () => {
-            inflate.off("drain", done);
-            inflate.off("close", done);
-            settle();
-          };
-          inflate.once("drain", done);
-          inflate.once("close", done);
-        });
-      }
-      inflate.end();
-    } catch (error) {
-      failure = error;
-      inflate.destroy();
-    }
-  })();
   let total = 0;
   try {
-    for await (const chunk of inflate as AsyncIterable<Buffer>) {
+    for await (const chunk of unpack(packed(), createInflateRaw() as unknown as Transform)) {
       total += chunk.length;
       if (total > limit) throw new ChatProblem("too_big");
       yield chunk;
     }
   } catch (error) {
     throw error instanceof ChatProblem ? error : new ChatProblem("not_an_export");
-  } finally {
-    inflate.destroy();
-    await feed;
   }
-  if (failure) throw failure;
 }

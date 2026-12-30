@@ -105,10 +105,15 @@ const startInBackground = async (cliPath: string, args: readonly string[]): Prom
     stdout: "pipe",
   });
   const reader = child.stdout.getReader();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const isReady = await Promise.race([
     reader.read().then(({ value }) => value !== undefined && new TextDecoder().decode(value).includes("ready")),
-    Bun.sleep(START_TIMEOUT_MS).then(() => false),
+    new Promise<boolean>((settle) => {
+      timer = setTimeout(() => settle(false), START_TIMEOUT_MS);
+    }),
   ]);
+  // Left running, it would keep this command open for the whole wait.
+  clearTimeout(timer);
   await reader.cancel().catch(() => undefined);
   if (!isReady) {
     child.kill();

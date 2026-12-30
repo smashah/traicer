@@ -11,6 +11,7 @@ import type { SaveStatus } from "./contract";
 import type { Computer } from "./host";
 
 const AT_ONCE = 3;
+const QUEUE_GROUP = 40;
 const STORAGE_FAILURES_BEFORE_PAUSE = 3;
 const SEND_EVERY = 50;
 const MINIMUM_ALIAS_LENGTH = 8;
@@ -140,14 +141,23 @@ export const createSaver = (options: {
       if (status.saved % SEND_EVERY === 0) void send(computer);
     };
 
+    // Looking through thousands of queued chats for each next one is slow, so keep a few ready.
+    const ready: FoundChatRow[] = [];
+    const next = (): FoundChatRow | undefined => {
+      if (ready.length === 0) ready.push(...chats.nextQueued(QUEUE_GROUP));
+      return ready.shift();
+    };
     const worker = async (): Promise<void> => {
       while (status.state === "running") {
-        const row = chats.nextQueued();
-        if (!row) return;
+        const queued = next();
+        if (!queued) return;
+        // It can have been taken off the queue since it was made ready.
+        const row = chats.get(queued.chatKey);
+        if (!row) continue;
+        if (row.status !== "queued" && row.status !== "saved" && row.status !== "recorded") continue;
         chats.setSaveState(row.chatKey, "saving");
         // It may have been recorded live, or saved, since it was chosen.
-        const now = chats.get(row.chatKey);
-        if (!now || now.status === "recorded" || now.status === "saved") {
+        if (row.status === "recorded" || row.status === "saved") {
           chats.setSaveState(row.chatKey, null);
           status = { ...status, alreadyRecorded: status.alreadyRecorded + 1, done: status.done + 1 };
           continue;
