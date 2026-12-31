@@ -122,9 +122,11 @@ export const createChatLibrary = (options: {
         const removed = redactor.counts();
         for (const text of chat.instructions) redactor.holdBack(text);
         const heldBack = redactor.agentInstructions().length;
+        const tokens = chat.usage.inputTokens + chat.usage.outputTokens;
         chats.recordCheck(row.chatKey, {
           messageCount: chat.messages.length,
           removed: { ...removed, ...(heldBack > 0 ? { AGENT_INSTRUCTIONS: heldBack } : {}) },
+          usage: { basis: chat.tokenCountBasis, tokens: Number.isSafeInteger(tokens) ? tokens : 0 },
           warnings: await findWarnings(chat, removed, pause),
         });
       }
@@ -144,9 +146,9 @@ export const createChatLibrary = (options: {
       // Asked for in groups, because looking through thousands of chats for each next one is slow.
       const group = chats.uncheckedSelected(CHECK_GROUP);
       if (group.length === 0) break;
-      const { selected, selectedChecked } = chats.totals();
+      const { selectedUsage } = chats.totals();
       // More can be chosen while this runs.
-      check = { ...check, total: check.done + selected - selectedChecked };
+      check = { ...check, total: check.done + selectedUsage.pendingChats };
       for (const row of group) {
         if (check.state !== "running") return;
         await checkOne(row, pause);
@@ -158,8 +160,8 @@ export const createChatLibrary = (options: {
 
   const startCheck = (): void => {
     if (check.state === "running") return;
-    const { selected, selectedChecked } = chats.totals();
-    check = { done: 0, empty: 0, state: "running", total: selected - selectedChecked };
+    const { selectedUsage } = chats.totals();
+    check = { done: 0, empty: 0, state: "running", total: selectedUsage.pendingChats };
     checking = runCheck().catch(() => {
       check = { ...check, state: "idle" };
     });

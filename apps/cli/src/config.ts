@@ -32,6 +32,7 @@ export interface TraicerConfig {
     readonly addressingStyle: "path" | "virtual_hosted";
     readonly bucket: string;
     readonly bucketAlias: string;
+    readonly connectionId?: string;
     readonly endpoint: string;
     readonly prefix: string;
     readonly provider: StorageProvider;
@@ -126,6 +127,14 @@ const MINIMUM_ALIAS_LENGTH = 8;
 const storageNickname = (alias: string): string =>
   alias.length < MINIMUM_ALIAS_LENGTH ? `seller-${alias}` : alias;
 
+export const manualStorageAccess = () => ({
+  accessKeyId: requiredSecret("TRAICER_STORAGE_ACCESS_KEY_ID"),
+  secretAccessKey: requiredSecret("TRAICER_STORAGE_SECRET_ACCESS_KEY"),
+  ...(process.env.TRAICER_STORAGE_SESSION_TOKEN
+    ? { sessionToken: process.env.TRAICER_STORAGE_SESSION_TOKEN }
+    : {}),
+});
+
 export const createBootstrap = (config: TraicerConfig): BootstrapV2 => ({
   capture: {
     agentInstructions: agentInstructionsSetting(config),
@@ -151,15 +160,11 @@ export const createBootstrap = (config: TraicerConfig): BootstrapV2 => ({
     signerKeyId: config.device.signerKeyId,
     signingPrivateKey: requiredSecret("TRAICER_SIGNING_PRIVATE_KEY"),
     storage: {
-      accessKeyId: requiredSecret("TRAICER_STORAGE_ACCESS_KEY_ID"),
+      ...(config.storage.connectionId ? { connectionId: config.storage.connectionId } : manualStorageAccess()),
       addressingStyle: config.storage.addressingStyle,
       bucket: config.storage.bucket,
       endpoint: config.storage.endpoint,
       prefix: config.storage.prefix,
-      secretAccessKey: requiredSecret("TRAICER_STORAGE_SECRET_ACCESS_KEY"),
-      ...(process.env.TRAICER_STORAGE_SESSION_TOKEN
-        ? { sessionToken: process.env.TRAICER_STORAGE_SESSION_TOKEN }
-        : {}),
       signingRegion: config.storage.signingRegion,
       storageCapabilityProfileId: `s3-compatible:${config.storage.provider}`,
     },

@@ -8,7 +8,7 @@ import {
   type SetupProgress,
 } from "@traice/local-app/device-connection";
 import { hasLocalSecret, saveLocalSecrets } from "./local-secrets";
-import { createScaffold, encryptWithVarlock, readExistingScaffold } from "./scaffold";
+import { createScaffold, encryptWithVarlock, promoteIdentity, readExistingScaffold, readIdentity } from "./scaffold";
 import { openSetupPage, type SetupPage } from "./setup-page";
 import { openInBrowser } from "@traice/local-app/open-browser";
 import { checkStorage, parseStorageDetails, type StorageDetails } from "@traice/local-app/storage-details";
@@ -90,24 +90,27 @@ const cloudflareDefaults = async (createBucket: string | undefined) => {
   };
 };
 
-/** Creates the settings the first time, then encrypts the key. */
+/** Managed R2 persists the device-bound connection ID. Temporary S3 keys only exist in memory. */
 export const saveStorage = async (
   options: Pick<SetupOptions, "directory" | "marketplaceApiBaseUrl">,
   config: TraicerConfig | undefined,
   details: StorageDetails
 ): Promise<void> => {
+  const managed = "connectionId" in details;
+  const storage: TraicerConfig["storage"] = {
+    addressingStyle: "path",
+    bucket: details.bucket,
+    bucketAlias: config?.storage.bucketAlias ?? "existing-s3",
+    ...(managed ? { connectionId: details.connectionId } : {}),
+    endpoint: details.endpoint,
+    prefix: managed ? "traices/" : config?.storage.prefix ?? "traices/",
+    provider: config?.storage.provider ?? "existing-s3",
+    signingRegion: details.region,
+  };
   if (config) {
-    await updateTraicerConfig(options.directory, (current) => ({
-      ...current,
-      storage: {
-        ...current.storage,
-        addressingStyle: "path",
-        bucket: details.bucket,
-        endpoint: details.endpoint,
-        signingRegion: details.region,
-      },
-    }));
-  } else {
+    await updateTraicerConfig(options.directory, (current) => ({ ...current, storage }));
+  } else if (!await promoteIdentity(options.directory, storage)) {
+    if (managed) throw new Error("Sign in to Traice Market before choosing a bucket");
     await createScaffold({
       bucket: details.bucket,
       directory: options.directory,
@@ -118,9 +121,9 @@ export const saveStorage = async (
     }, { encryptSecret: encryptWithVarlock });
   }
   await saveLocalSecrets(options.directory, {
-    TRAICER_STORAGE_ACCESS_KEY_ID: details.accessKeyId,
-    TRAICER_STORAGE_SECRET_ACCESS_KEY: details.secretAccessKey,
-    TRAICER_STORAGE_SESSION_TOKEN: details.sessionToken ?? "",
+    TRAICER_STORAGE_ACCESS_KEY_ID: managed ? "" : details.accessKeyId,
+    TRAICER_STORAGE_SECRET_ACCESS_KEY: managed ? "" : details.secretAccessKey,
+    TRAICER_STORAGE_SESSION_TOKEN: managed ? "" : details.sessionToken ?? "",
   }, encryptWithVarlock);
 };
 
@@ -131,12 +134,18 @@ export const saveStorage = async (
 export const connectThisComputer = async (options: SetupOptions): Promise<SetupOutcome> => {
   const existing = await readExistingScaffold(options.directory);
   let config = existing?.config;
-  const hasStorage = config !== undefined && await hasLocalSecret(options.directory, "TRAICER_STORAGE_SECRET_ACCESS_KEY");
-  const isConnected = config !== undefined && await hasLocalSecret(options.directory, "TRAICER_MARKETPLACE_CREDENTIAL");
+  const identity = config ?? await readIdentity(options.directory);
+  const isConnected = identity !== undefined && await hasLocalSecret(options.directory, "TRAICER_MARKETPLACE_CREDENTIAL");
+  const hasStorage = config !== undefined && (config.storage.connectionId
+    ? isConnected
+    : await hasLocalSecret(options.directory, "TRAICER_STORAGE_SECRET_ACCESS_KEY"));
   const needsConnection = options.connectAccount && (!isConnected || options.reconnect);
+  if (config?.storage.connectionId && (!isConnected || needsConnection)) {
+    throw new Error("Open Traicer with `traicer open` to reconnect your account and choose a Cloudflare bucket for this device.");
+  }
   if (hasStorage && !needsConnection) {
     say(isConnected
-      ? "Your storage key is saved and this computer is connected."
+      ? "Your storage is set up and this computer is connected."
       : "Your storage key is saved. No Traice account is connected.");
     return { changed: false, isConnected };
   }

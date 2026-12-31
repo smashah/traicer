@@ -1,4 +1,7 @@
-import { type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, useEffect, useId, useRef } from "react";
+import { Button as SdkButton, type ButtonProps } from "@ui-sdk/react/button";
+import { Progress as SdkProgress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
+import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
+import { type InputHTMLAttributes, type ReactNode, useEffect, useId, useRef } from "react";
 
 import { openLink } from "./state";
 
@@ -20,6 +23,7 @@ const PATHS = {
   lock: "M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3",
   more: "M5 12h.01M12 12h.01M19 12h.01",
   pause: "M8 5v14M16 5v14",
+  play: "m6 4 13 8-13 8z",
   record: "M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm0-5a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm9 3-4.500-4.500",
   shield: "M12 3 5 6v5.500c0 4.300 2.900 7.700 7 9 4.100-1.300 7-4.700 7-9V6z",
@@ -38,17 +42,18 @@ export function Icon({ name, className = "" }: { readonly className?: string; re
 }
 
 export type ButtonKind = "danger" | "plain" | "primary" | "quiet";
-export function Button({ busyLabel, children, icon, isBusy = false, kind = "plain", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & {
+export function Button({ busyLabel, children, icon, isBusy = false, kind = "plain", ...props }: Omit<ButtonProps, "children"> & {
+  readonly children: ReactNode;
   readonly busyLabel?: string;
   readonly icon?: IconName;
   readonly isBusy?: boolean;
   readonly kind?: ButtonKind;
 }) {
   return (
-    <button {...props} aria-busy={isBusy || undefined} className={`button ${kind}`} disabled={props.disabled || isBusy} type={props.type ?? "button"}>
+    <SdkButton {...props} aria-busy={isBusy || undefined} className={`button ${kind}`} disabled={props.disabled || isBusy} type={props.type ?? "button"}>
       {icon ? <Icon name={icon} /> : null}
       <span>{isBusy && busyLabel ? busyLabel : children}</span>
-    </button>
+    </SdkButton>
   );
 }
 
@@ -176,11 +181,10 @@ export function Skeleton({ rows = 4 }: { readonly rows?: number }) {
 }
 
 export function Progress({ label, max, value }: { readonly label: string; readonly max: number; readonly value: number }) {
-  const share = max > 0 ? Math.min(1, value / max) : 0;
   return (
-    <div aria-label={label} aria-valuemax={max} aria-valuemin={0} aria-valuenow={Math.min(value, max)} className="progress" role="progressbar">
-      <div style={{ transform: `scaleX(${share})` }} />
-    </div>
+    <SdkProgress aria-label={label} max={Math.max(1, max)} value={max > 0 ? Math.min(value, max) : null}>
+      <ProgressTrack className="progress"><ProgressIndicator /></ProgressTrack>
+    </SdkProgress>
   );
 }
 
@@ -214,20 +218,17 @@ export function CheckBox({ checked, children, isMixed = false, label, onChange, 
 export function Choices<T extends string>({ label, onChange, options, value }: {
   readonly label: string;
   readonly onChange: (value: T) => void;
-  readonly options: readonly { readonly label: string; readonly value: T }[];
+  readonly options: readonly { readonly label: ReactNode; readonly value: T }[];
   readonly value: T;
 }) {
-  const name = useId();
   return (
-    <fieldset className="choices">
-      <legend className="sr-only">{label}</legend>
+    <SegmentedControl<T> aria-label={label} className="choices" onValueChange={(next) => {
+      if (next !== null) onChange(next);
+    }} value={value}>
       {options.map((option) => (
-        <label key={option.value}>
-          <input checked={option.value === value} name={name} onChange={() => onChange(option.value)} type="radio" />
-          <span>{option.label}</span>
-        </label>
+        <SegmentedControlItem key={option.value} value={option.value}>{option.label}</SegmentedControlItem>
       ))}
-    </fieldset>
+    </SegmentedControl>
   );
 }
 

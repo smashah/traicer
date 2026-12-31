@@ -2,6 +2,7 @@ import type { ChatPreview, PreviewMessage, Segment } from "@traice/local-app/con
 import { useEffect, useRef, useState } from "react";
 
 import { get, messageOf, post } from "../api";
+import { Redactions } from "../redactions";
 import { useAction, useLoad, usePlace } from "../state";
 import { Badge, Button, CheckBox, Choices, Empty, Failed, Notice, Page, Problem, Section, Skeleton } from "../ui";
 import {
@@ -10,7 +11,6 @@ import {
   folderName,
   number,
   plural,
-  removedList,
   removedName,
   removedTotal,
   sentence,
@@ -52,7 +52,7 @@ function Message({ chatKey, message, view }: { readonly chatKey: string; readonl
   const label = `${ROLES[shown.role]}${shown.name ? ` ${shown.name}` : ""}`;
   return (
     <article aria-label={label} className={`message ${shown.role}`}>
-      <header><strong>{label}</strong>{isChanged ? <Badge tone="warning">{removedTotal(shown.removed)} taken out</Badge> : null}</header>
+      <header><strong>{label}</strong>{isChanged ? <Badge tone="info">{number(removedTotal(shown.removed))} removed</Badge> : null}</header>
       {isChanged ? (
         <div className={`compare ${view}`}>
           <section aria-label="Before"><h3>Before</h3><Text segments={shown.before} side="before" /></section>
@@ -113,7 +113,7 @@ function Messages({ chatKey, first, onlyChanged, view }: {
     return () => watcher.disconnect();
   }, [hasMore, isLoading, error]);
   return (
-    <div className="messages">
+    <div className="messages" data-agent-hidden="">
       {messages.map((message) => <Message chatKey={chatKey} key={message.index} message={message} view={view} />)}
       <Problem>{error}</Problem>
       {hasMore ? <div className="more" ref={end}><Button busyLabel="Loading…" isBusy={isLoading} onClick={() => void more()}>Show more</Button></div> : null}
@@ -189,7 +189,6 @@ export function Chat() {
   if (!loaded.data) return <Page back={back} description="Reading it and taking out private details…" title="Chat"><Section><Skeleton rows={6} /></Section></Page>;
   const { onlyChanged, preview } = loaded.data;
   const { chat } = preview;
-  const removed = removedList(preview.removed);
   const refresh = () => setVersion((value) => value + 1);
   const choose = (choice: "selected" | "skipped" | null) =>
     void run(() => post("/chats/choose", { choice, filter: { chatKeys: [chat.chatKey] } })).then(refresh);
@@ -227,17 +226,14 @@ export function Chat() {
           ) : <Messages chatKey={chatKey} first={preview} key={`${version}:${onlyChanged}`} onlyChanged={onlyChanged} view={view} />}
         </div>
         <aside className="chat-side">
-          <Section title={`${plural(removedTotal(preview.removed), "thing")} taken out`}>
-            {removed.length > 0 ? (
-              <ul className="tally column">{removed.map(({ count, name }) => <li key={name}><strong>{number(count)}</strong> {name}</li>)}</ul>
-            ) : <p>Traicer found nothing to take out.</p>}
+          <Redactions counts={preview.removed}>
             {preview.heldBack > 0 ? (
               <p className="hint">{sentence(plural(preview.heldBack, "instruction file, note or skill list", "instruction files, notes and skill lists"))} kept out of the chat.</p>
             ) : null}
             {preview.picturesLeftOut > 0 ? (
               <p className="hint">{sentence(plural(preview.picturesLeftOut, "picture or file", "pictures and files"))} left out, because Traicer can't check inside them.</p>
             ) : null}
-          </Section>
+          </Redactions>
           <Words onChange={refresh} preview={preview} />
         </aside>
       </div>

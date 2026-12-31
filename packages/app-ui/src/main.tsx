@@ -2,10 +2,11 @@ import { type ReactNode, StrictMode, useState, useSyncExternalStore } from "reac
 import { createRoot } from "react-dom/client";
 
 import { readConnection, startSession, watchConnection } from "./api";
-import { address, OverviewProvider, useOverview, usePlace } from "./state";
+import { address, go, OverviewProvider, useOverview, usePlace } from "./state";
 import { AccountPanel } from "./screens/account";
 import { Chat } from "./screens/chat";
 import { Choose, ChosenBar } from "./screens/choose";
+import { Earnings } from "./screens/earnings";
 import { AddFile, ScanSummary } from "./screens/find";
 import { Home } from "./screens/home";
 import { RecordingPanel, RequestsPanel } from "./screens/recording";
@@ -13,7 +14,7 @@ import { Review } from "./screens/review";
 import { Save } from "./screens/save";
 import { SavedTraces, SavedTraceScreen } from "./screens/saved";
 import { SettingsPanel } from "./screens/settings";
-import { StoragePanel } from "./screens/storage";
+import { StoragePanel, StorageStep } from "./screens/storage";
 import { applyTheme, readTheme } from "./theme";
 import { Dialog, Icon, type IconName, LinkButton, Page } from "./ui";
 import { Brand, Welcome } from "./welcome";
@@ -49,15 +50,15 @@ const NAVIGATION: readonly { readonly items: readonly NavItem[]; readonly title:
   },
 ];
 /** Pages without a row of their own belong to one that has. */
-const PARENTS: Readonly<Record<string, string>> = { account: "storage", chat: "chats", find: "chats", review: "chats", save: "chats" };
+const PARENTS: Readonly<Record<string, string>> = { account: "storage", chat: "chats", earnings: "chats", find: "chats", review: "chats", save: "chats" };
 
 function ChatsPage() {
   const { query } = usePlace();
   const { data: { chats } } = useOverview();
   const project = query.get("project");
   const next = chats.selected > 0 && chats.selectedChecked === chats.selected
-    ? { href: address("save"), label: "Save them" }
-    : { href: address("review"), label: "Check them" };
+    ? { href: address("earnings"), label: "See potential earnings" }
+    : { href: address("review"), label: "Review chats" };
   return (
     <Page
       action={project === null ? <LinkButton href="#/find" icon="search">Find more chats</LinkButton> : null}
@@ -72,24 +73,32 @@ function ChatsPage() {
 }
 
 const screens: Readonly<Record<string, () => ReactNode>> = {
-  account: () => <Page description="Where your traces are kept, and who can hear about them." title="Storage and account"><StoragePanel /><AccountPanel /></Page>,
+  account: () => <StoragePage />,
   chat: () => <Chat />,
   chats: () => <ChatsPage />,
+  earnings: () => <EarningsPage />,
   find: () => <Page back={{ href: "#/chats", label: "Past chats" }} description="Everything here happens on your computer. Nothing is sent anywhere." title="Find more chats"><ScanSummary /><AddFile /></Page>,
   home: () => <Home />,
   recording: () => <Page description="Save new sessions as you work, instead of importing them later." title="Recording"><RecordingPanel /></Page>,
   requests: () => <Page description="What buyers on Traice asked you for. Nothing is sent until you press the button." title="Buyer requests"><RequestsPanel /></Page>,
-  review: () => <ReviewPage />,
-  save: () => <Page back={{ href: "#/review", label: "Check chats" }} description="Read this once. It says exactly where your chats go." title="Save chats"><Save /></Page>,
+  review: () => <Review />,
+  save: () => <Page back={{ href: "#/earnings", label: "Potential earnings" }} description="Review where your chats will go before you confirm." title="Save chats"><Save /></Page>,
   settings: () => <Page description="How Traicer looks, and what it keeps out." title="Settings"><SettingsPanel /></Page>,
-  storage: () => <Page description="Where your traces are kept, and who can hear about them." title="Storage and account"><StoragePanel /><AccountPanel /></Page>,
+  storage: () => <StoragePage />,
 };
 
-function ReviewPage() {
+function EarningsPage() {
+  const { data: { storage } } = useOverview();
+  return <Earnings onContinue={() => go(storage.isConnected ? "#/save" : "#/storage?from=earnings")} />;
+}
+
+function StoragePage() {
+  const { query } = usePlace();
+  if (query.get("from") === "earnings") return <StorageStep onContinue={() => go("#/save")} />;
   return (
-    <Page back={{ href: "#/chats", label: "Past chats" }} description="This is what Traicer takes out. Nothing here has been saved yet." title="Check chats">
-      <Review />
-      <ChosenBar next={{ href: address("save"), label: "Save them" }} />
+    <Page description="Manage this computer’s connection to Traice Market and your storage." title="Storage and account">
+      <AccountPanel />
+      <StoragePanel />
     </Page>
   );
 }

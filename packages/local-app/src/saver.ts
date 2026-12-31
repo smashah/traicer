@@ -8,7 +8,7 @@ import { createS3CompatibleObjectStore } from "@traice/storage-s3";
 
 import type { ChatLibrary, OperationalState } from "./chats";
 import type { SaveStatus } from "./contract";
-import type { Computer } from "./host";
+import { type Computer, hasStorage } from "./host";
 
 const AT_ONCE = 3;
 const QUEUE_GROUP = 40;
@@ -20,7 +20,14 @@ type Storage = ReturnType<typeof createS3CompatibleObjectStore>;
 
 export const objectStoreFor = (computer: Computer, state?: OperationalState): Storage => {
   const { secrets, settings: { storage } } = computer;
-  if (!secrets.storage) throw new Error("Storage isn't connected");
+  const access = storage.connectionId
+    ? secrets.marketplaceCredential && {
+        apiBaseUrl: computer.settings.marketplace.apiBaseUrl,
+        connectionId: storage.connectionId,
+        credential: secrets.marketplaceCredential,
+      }
+    : secrets.storage;
+  if (!access) throw new Error("Storage isn't connected");
   return createS3CompatibleObjectStore({
     addressingStyle: storage.addressingStyle,
     bucket: storage.bucket,
@@ -28,7 +35,7 @@ export const objectStoreFor = (computer: Computer, state?: OperationalState): St
     prefix: storage.prefix,
     signingRegion: storage.signingRegion,
     storageCapabilityProfileId: `s3-compatible:${storage.provider}`,
-  }, secrets.storage, state?.multipartJournal);
+  }, access, state?.multipartJournal);
 };
 
 const importPolicy = (computer: Computer): CapturePolicyV1 => ({
@@ -91,7 +98,7 @@ export const createSaver = (options: {
 
   const run = async (): Promise<void> => {
     const computer = await options.computer();
-    if (!computer?.secrets.storage) {
+    if (!hasStorage(computer)) {
       status = { ...status, pauseReason: "storage", state: "paused" };
       return;
     }

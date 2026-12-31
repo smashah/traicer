@@ -1,4 +1,4 @@
-import type { HistorySource } from "@traice/domain";
+import type { HistorySource, TokenCountBasis } from "@traice/domain";
 import { and, asc, count, desc, eq, inArray, isNull, lt, max, min, ne, type SQL, sql, sum } from "drizzle-orm";
 import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
@@ -57,12 +57,14 @@ export interface ProjectSummary {
 export interface ChatCheck {
   readonly messageCount: number;
   readonly removed: Readonly<Record<string, number>>;
+  readonly usage?: { readonly basis: TokenCountBasis; readonly tokens: number };
   readonly warnings: readonly string[];
 }
 
 type ChatTotal =
   | "chats" | "failed" | "flagged" | "queued" | "recorded" | "saved" | "selected"
-  | "selectedBytes" | "selectedChecked" | "sizeBytes" | "skipped";
+  | "selectedBytes" | "selectedChecked" | "sizeBytes" | "skipped"
+  | "countedChats" | "estimatedChats" | "pendingChats" | "tokens";
 
 const LEFT_OUT = "left_out";
 const KEYS_PER_QUERY = 500;
@@ -165,7 +167,7 @@ export const createFoundChatStore = (db: BunSQLiteDatabase<typeof operationalSch
         .run();
       // What was counted before no longer matches what would be saved.
       db.update(foundChats)
-        .set({ checkedAt: null, removed: null, warnings: null })
+        .set({ checkedAt: null, removed: null, tokenCount: null, tokenCountBasis: null, warnings: null })
         .where(chatKey ? eq(foundChats.chatKey, chatKey) : undefined)
         .run();
     },
@@ -345,6 +347,8 @@ export const createFoundChatStore = (db: BunSQLiteDatabase<typeof operationalSch
           failureCode: null,
           messageCount: check.messageCount,
           removed: check.removed,
+          tokenCount: check.usage?.tokens ?? null,
+          tokenCountBasis: check.usage?.basis ?? null,
           warnings: check.warnings,
         })
         .where(eq(foundChats.chatKey, chatKey))
@@ -364,7 +368,7 @@ export const createFoundChatStore = (db: BunSQLiteDatabase<typeof operationalSch
         .where(and(eq(chosenWords.chatKey, chatKey), eq(chosenWords.word, word), ne(chosenWords.chatKey, LEFT_OUT)))
         .run();
       db.update(foundChats)
-        .set({ checkedAt: null, removed: null, warnings: null })
+        .set({ checkedAt: null, removed: null, tokenCount: null, tokenCountBasis: null, warnings: null })
         .where(chatKey ? eq(foundChats.chatKey, chatKey) : undefined)
         .run();
     },
@@ -427,12 +431,15 @@ export const createFoundChatStore = (db: BunSQLiteDatabase<typeof operationalSch
             ${foundChats.endedAt} as ended_at,
             ${foundChats.sizeBytes} as size_bytes,
             ${foundChats.startedAt} as started_at,
+            ${foundChats.tokenCount} as token_count,
+            ${foundChats.tokenCountBasis} as token_count_basis,
             coalesce(json_array_length(${foundChats.warnings}), 0) > 0 as is_flagged,
             ${status} as status
           from ${foundChats}
         ),
         counted as (
-          select *, choice = 'selected' and status not in ('saved', 'recorded') as is_selected from listed
+          select *, choice = 'selected' and status not in ('saved', 'recorded') as is_selected,
+            is_checked and token_count > 0 as has_usage from listed
         )
         select
           count(*) as chats,
@@ -445,6 +452,10 @@ export const createFoundChatStore = (db: BunSQLiteDatabase<typeof operationalSch
           sum(is_selected) as selected,
           sum(case when is_selected then size_bytes else 0 end) as selectedBytes,
           sum(is_selected and is_checked) as selectedChecked,
+          sum(is_selected and has_usage) as countedChats,
+          sum(is_selected and has_usage and token_count_basis = 'estimated') as estimatedChats,
+          sum(is_selected and token_count is null and status in ('found', 'checked')) as pendingChats,
+          total(case when is_selected and has_usage then token_count end) as tokens,
           sum(size_bytes) as sizeBytes,
           sum(choice = 'skipped') as skipped,
           min(started_at) as startedAt
@@ -462,6 +473,12 @@ export const createFoundChatStore = (db: BunSQLiteDatabase<typeof operationalSch
         selected: total("selected"),
         selectedBytes: total("selectedBytes"),
         selectedChecked: total("selectedChecked"),
+        selectedUsage: {
+          chats: total("countedChats"),
+          estimatedChats: total("estimatedChats"),
+          pendingChats: total("pendingChats"),
+          tokens: total("tokens"),
+        },
         sizeBytes: total("sizeBytes"),
         skipped: total("skipped"),
         startedAt: row?.startedAt ?? null,
@@ -492,7 +509,7 @@ export const createFoundChatStore = (db: BunSQLiteDatabase<typeof operationalSch
     uncheckedSelected: (limit: number): readonly FoundChatRow[] =>
       select()
         .where(
-          and(eq(foundChats.choice, "selected"), isNull(foundChats.checkedAt), sql`${status} = 'found'`)
+          and(eq(foundChats.choice, "selected"), isNull(foundChats.tokenCount), sql`${status} in ('found', 'checked')`)
         )
         .orderBy(desc(foundChats.endedAt), asc(foundChats.chatKey))
         .limit(limit)
@@ -518,6 +535,8 @@ export const createFoundChatStore = (db: BunSQLiteDatabase<typeof operationalSch
             sizeBytes: sql`excluded.size_bytes`,
             source: sql`excluded.source`,
             startedAt: sql`excluded.started_at`,
+            tokenCount: unlessChanged(foundChats.tokenCount),
+            tokenCountBasis: unlessChanged(foundChats.tokenCountBasis),
             warnings: unlessChanged(foundChats.warnings),
           },
           target: foundChats.chatKey,

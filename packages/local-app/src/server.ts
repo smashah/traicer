@@ -14,13 +14,15 @@ import {
   type AppSettings,
   type ChatFilter,
   type ChatPreview,
+  type CloudflareStatus,
   type LinkName,
   LINKS,
   type ProjectList,
   type StorageForm,
 } from "./contract";
 import { agreeRecordingRules, readSetupProgress } from "./device-connection";
-import type { AppHost, Computer } from "./host";
+import { type AppHost, type Computer, hasStorage, type Identity } from "./host";
+import { NOT_CONFIGURED, readMarketStorage } from "./market-storage";
 import { createRecorder } from "./recorder";
 import { RECORDED_TOOLS, scopeFrom } from "./recording-command";
 import { createSaver, sendSummaries } from "./saver";
@@ -142,13 +144,13 @@ export const startLocalApp = (options: LocalAppOptions) => {
     ...(options.marketplaceFetch ? { marketplaceFetch: options.marketplaceFetch } : {}),
     state,
   });
-  const agentInstructions = (computer: Computer | undefined) =>
+  const agentInstructions = (computer: Identity | undefined) =>
     computer?.settings.privacy?.agentInstructions ?? "on-request";
 
   // Secrets stay in this process's memory. They're read again only after something changes them.
-  let computer: Promise<Computer | undefined> | undefined;
+  let computer: Promise<Identity | undefined> | undefined;
   let stamp: string | undefined;
-  const loadComputer = async (): Promise<Computer | undefined> => {
+  const loadComputer = async (): Promise<Identity | undefined> => {
     const now = await host.stamp();
     if (!computer || now !== stamp) {
       stamp = now;
@@ -159,34 +161,36 @@ export const startLocalApp = (options: LocalAppOptions) => {
     }
     return computer;
   };
-  const reload = (): Promise<Computer | undefined> => {
+  const reload = (): Promise<Identity | undefined> => {
     computer = undefined;
     return loadComputer();
   };
   const connectedComputer = async (): Promise<Computer> => {
     const current = await loadComputer();
-    if (!current?.secrets.storage) throw new AppProblem("no_storage", "Connect your storage first.", 409);
+    if (!hasStorage(current)) throw new AppProblem("no_storage", "Connect your storage first.", 409);
     return current;
   };
 
-  const restartRecorder = async (): Promise<void> => {
-    await host.recorder.stop();
-    await host.recorder.start();
+  let pendingRestart = Promise.resolve();
+  const restartRecorder = (): Promise<void> => {
+    const next = pendingRestart.then(host.recorder.stop).then(host.recorder.start);
+    pendingRestart = next.catch(() => undefined);
+    return next;
   };
 
   let account: { readonly at: number; readonly nextUrl?: string; readonly organisation?: string } | undefined;
   let askingAccount: Promise<void> | undefined;
   /** Who this computer belongs to, as Traice tells it. Asked now and then, and never waited for. */
-  const refreshAccount = (current: Computer): void => {
+  const refreshAccount = (current: Identity): void => {
     const credential = current.secrets.marketplaceCredential;
     if (!credential || askingAccount || (account && Date.now() - account.at < ACCOUNT_REFRESH_MS)) return;
     askingAccount = readSetupProgress(
       current.settings.marketplace.apiBaseUrl,
       credential,
       options.marketplaceFetch ? { fetch: options.marketplaceFetch } : {}
-    ).then((progress) => {
+    ).then(async (progress) => {
+      if ((await loadComputer())?.secrets.marketplaceCredential !== credential) return;
       account = {
-        ...account,
         at: Date.now(),
         ...(progress ? { organisation: progress.organisation } : {}),
         ...(progress?.nextUrl ? { nextUrl: progress.nextUrl } : {}),
@@ -198,7 +202,7 @@ export const startLocalApp = (options: LocalAppOptions) => {
 
   const saver = createSaver({
     agentInstructions,
-    computer: loadComputer,
+    computer: connectedComputer,
     library,
     ...(options.marketplaceFetch ? { marketplaceFetch: options.marketplaceFetch } : {}),
     onFinished: async () => {
@@ -206,31 +210,49 @@ export const startLocalApp = (options: LocalAppOptions) => {
     },
     state,
   });
+
+  // Multiple windows share one key store. Don't change the destination under an active save.
+  let changingSetup = false;
+  const changeSetup = async <T>(change: () => Promise<T>): Promise<T> => {
+    if (changingSetup) throw new AppProblem("busy", "Another setup change is in progress. Try again in a moment.", 409);
+    if (saver.status().state === "running") throw new AppProblem("busy", "Pause saving before changing your account or storage.", 409);
+    changingSetup = true;
+    try {
+      await Promise.all([saver.close(), pendingRestart]);
+      return await change();
+    } finally {
+      changingSetup = false;
+    }
+  };
   const signIn = createSignIn({
     computerName: hostname().replace(/\.local$/u, ""),
     ...(options.marketplaceFetch ? { dependencies: { fetch: options.marketplaceFetch } } : {}),
     isDesktop: host.desktop !== undefined,
-    onConnected: async (connected) => {
-      await host.saveAccount(connected);
-      const current = await reload();
+    onConnected: (connected) => changeSetup(async () => {
+      const current = await loadComputer();
       if (!current) throw new Error("The settings couldn't be read");
-      const rules = await agreeRecordingRules(current.settings, {
+      const rules = await agreeRecordingRules({
+        ...current.settings,
+        device: { ...current.settings.device, id: connected.deviceId },
+      }, {
         credential: connected.credential,
         signingPrivateKey: current.secrets.signingPrivateKey,
       }, options.marketplaceFetch ? { fetch: options.marketplaceFetch } : {});
+      await host.saveAccount(connected);
       await host.saveRecordingRules(rules);
       account = undefined;
       const ready = await reload();
       if (ready) refreshAccount(ready);
+      if (!hasStorage(ready)) return;
       // The recorder reports the storage check and the test run as it starts.
       void restartRecorder()
         .catch(() => undefined)
         .then(async () => {
-          if (ready) await sendSummaries(state, ready, options.marketplaceFetch);
+          await sendSummaries(state, ready, options.marketplaceFetch);
           await recorder.refreshSummaries();
         })
         .catch(() => undefined);
-    },
+    }),
     system: SYSTEM_NAMES[process.platform] ?? process.platform,
     version: options.version,
   });
@@ -294,7 +316,8 @@ export const startLocalApp = (options: LocalAppOptions) => {
     if (current) refreshAccount(current);
     const { total: _total, ...totals } = { ...state.chats.totals(), total: 0 };
     const counts = state.counts();
-    const endpoint = current ? new URL(current.settings.storage.endpoint).hostname : undefined;
+    const storage = hasStorage(current) ? current.settings.storage : undefined;
+    const endpoint = storage ? new URL(storage.endpoint).hostname : undefined;
     const step = state.readSetting("app.step");
     const overview: AppOverview = {
       account: {
@@ -314,8 +337,9 @@ export const startLocalApp = (options: LocalAppOptions) => {
       scan: library.scanStatus(),
       ...(step ? { step } : {}),
       storage: {
-        ...(current?.secrets.storage ? { bucket: current.settings.storage.bucket } : {}),
-        isConnected: Boolean(current?.secrets.storage),
+        ...(storage ? { bucket: storage.bucket } : {}),
+        ...(storage?.connectionId ? { connectionId: storage.connectionId, managed: true } : {}),
+        isConnected: Boolean(storage),
         ...(endpoint
           ? {
               place: endpoint.endsWith(".r2.cloudflarestorage.com")
@@ -457,7 +481,61 @@ export const startLocalApp = (options: LocalAppOptions) => {
     }
   });
 
-  app.post("/api/storage", async (context) => {
+  app.get("/api/storage/cloudflare", async (context) => {
+    const { configured, connection } = await readMarketStorage(await loadComputer(), options.marketplaceFetch);
+    const status: CloudflareStatus = {
+      configured,
+      connection: connection ? { bucket: connection.bucket, id: connection.connectionId } : null,
+    };
+    return context.json(status);
+  });
+
+  app.post("/api/storage/cloudflare/open", async (context) => {
+    const { configured, connection, url } = await readMarketStorage(await loadComputer(), options.marketplaceFetch);
+    if (!configured && !connection) throw new StorageProblem(NOT_CONFIGURED);
+    host.openInBrowser(url);
+    return context.json({ url });
+  });
+
+  app.post("/api/storage/cloudflare/connect", (context) => changeSetup(async () => {
+    const { id } = await readBody(context.req.raw);
+    const current = await loadComputer();
+    const { configured, connection, market } = await readMarketStorage(current, options.marketplaceFetch);
+    if (!configured || !host.saveCloudflareStorage) throw new StorageProblem(NOT_CONFIGURED);
+    if (!connection || id !== connection.connectionId) {
+      throw new StorageProblem("The bucket choice changed. Refresh and confirm which bucket to use.");
+    }
+    if (current?.settings.storage?.connectionId && current.settings.storage.connectionId !== id) {
+      throw new StorageProblem("Disconnect the previous bucket on this computer first.");
+    }
+    await checkStorage(connection, market);
+    await host.saveCloudflareStorage(connection);
+    await reload();
+    void restartRecorder().catch(() => undefined);
+    return context.json({ ok: true });
+  }));
+
+  app.post("/api/storage/cloudflare/disconnect", (context) => changeSetup(async () => {
+    const { id } = await readBody(context.req.raw);
+    const current = await loadComputer();
+    if (!host.forgetCloudflareStorage || !current?.settings.storage?.connectionId || id !== current.settings.storage.connectionId) {
+      throw new StorageProblem("This computer isn't connected to that bucket.");
+    }
+    const { configured, connection } = await readMarketStorage(current, options.marketplaceFetch);
+    if (!configured) throw new StorageProblem("Traice Market can't confirm disconnection right now. To stop access locally, disconnect this computer.");
+    if (connection?.connectionId === id) {
+      throw new StorageProblem("Disconnect the bucket on Traice Market first, then return here.");
+    }
+    await host.recorder.stop();
+    await host.forgetCloudflareStorage();
+    await reload();
+    return context.json({ ok: true });
+  }));
+
+  app.post("/api/storage", (context) => changeSetup(async () => {
+    if ((await loadComputer())?.settings.storage?.connectionId) {
+      throw new StorageProblem("Disconnect your Cloudflare bucket on Traice Market and in Traicer first.");
+    }
     const form = await readBody(context.req.raw) as StorageForm;
     const details = parseStorageDetails(
       Object.fromEntries(Object.entries(form).map(([name, value]) => [name, typeof value === "string" ? value : undefined]))
@@ -468,18 +546,20 @@ export const startLocalApp = (options: LocalAppOptions) => {
     // The key works, so storage is connected even if the recorder has trouble starting.
     void restartRecorder().catch(() => undefined);
     return context.json({ ok: true });
-  });
+  }));
 
   app.post("/api/save", async (context) => {
     const { action, allowed } = await readBody(context.req.raw);
     if (action === "pause") saver.pause();
     else if (action === "stop") saver.stop();
-    else if (action === "resume" || action === "retry") {
+    else {
       await connectedComputer();
-      if (action === "retry") saver.retry();
-      else saver.resume();
-    } else {
-      await connectedComputer();
+      if (changingSetup) throw new AppProblem("busy", "Wait for the account or storage change to finish.", 409);
+      if (action === "resume" || action === "retry") {
+        if (action === "retry") saver.retry();
+        else saver.resume();
+        return context.json(saver.status());
+      }
       if (allowed !== true) {
         throw new AppProblem("not_confirmed", "Confirm that you're allowed to sell this work first.", 409);
       }
@@ -528,6 +608,7 @@ export const startLocalApp = (options: LocalAppOptions) => {
   app.post("/api/recorder", async (context) => {
     const { action } = await readBody(context.req.raw);
     await connectedComputer();
+    if (changingSetup) throw new AppProblem("busy", "Wait for the account or storage change to finish.", 409);
     const actions = {
       pause: recorder.pause,
       resume: recorder.resume,
@@ -569,25 +650,38 @@ export const startLocalApp = (options: LocalAppOptions) => {
     return context.json({ ok: true });
   });
 
-  app.post("/api/sign-in", async (context) => {
+  app.post("/api/sign-in", (context) => changeSetup(async () => {
     const { action } = await readBody(context.req.raw);
+    if (signIn.status().phase === "finishing") throw new AppProblem("busy", "Traicer is finishing sign-in.", 409);
     if (action === "cancel") {
       signIn.cancel();
       return context.json(signIn.status());
     }
-    const url = await signIn.start(await connectedComputer(), origin());
+    let current = await loadComputer();
+    if (!current && host.prepareIdentity) {
+      await host.prepareIdentity();
+      current = await reload();
+    }
+    if (!current) throw new AppProblem("no_storage", "Traicer couldn't prepare this computer for sign-in.", 409);
+    if (current.settings.storage?.connectionId) throw new StorageProblem("Disconnect this computer before signing in again.");
+    const url = await signIn.start(current, origin());
     host.openInBrowser(url);
     // Shown as a link too, for a computer where opening a browser doesn't work.
     return context.json({ ...signIn.status(), url });
-  });
-  app.post("/api/sign-out", async (context) => {
+  }));
+  app.post("/api/sign-out", (context) => changeSetup(async () => {
+    if (signIn.status().phase === "finishing") throw new AppProblem("busy", "Traicer is finishing sign-in.", 409);
+    const current = await loadComputer();
+    if (current?.settings.storage?.connectionId) {
+      await host.recorder.stop();
+      await host.forgetCloudflareStorage?.();
+    }
     await host.forgetAccount();
     signIn.cancel();
     account = undefined;
-    await reload();
-    void restartRecorder().catch(() => undefined);
+    if (hasStorage(await reload())) void restartRecorder().catch(() => undefined);
     return context.json({ ok: true });
-  });
+  }));
 
   app.get("/api/settings", async (context) => {
     const current = await loadComputer();

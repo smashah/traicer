@@ -24,7 +24,7 @@ const REMOVED_NAMES: Readonly<Record<string, readonly [string, string]>> = {
   GITHUB_TOKEN: ["GitHub token", "GitHub tokens"],
   GITLAB_TOKEN: ["GitLab token", "GitLab tokens"],
   GOOGLE_KEY: ["Google key", "Google keys"],
-  HOME_USER: ["computer user name", "computer user names"],
+  HOME_USER: ["local username", "local usernames"],
   HUGGINGFACE_TOKEN: ["Hugging Face token", "Hugging Face tokens"],
   JWT: ["sign-in token", "sign-in tokens"],
   NPM_TOKEN: ["npm token", "npm tokens"],

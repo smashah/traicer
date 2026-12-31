@@ -1,6 +1,6 @@
 import type { AgentInstructionsSetting } from "@traice/domain";
 
-import type { StorageDetails } from "./storage-details";
+import type { ManagedStorageDetails, ManualStorageDetails } from "./storage-details";
 
 /** What this computer is set up with. Nothing secret. */
 export interface ComputerSettings {
@@ -25,6 +25,7 @@ export interface ComputerSettings {
     readonly addressingStyle: "path" | "virtual_hosted";
     readonly bucket: string;
     readonly bucketAlias: string;
+    readonly connectionId?: string;
     readonly endpoint: string;
     readonly prefix: string;
     readonly provider: string;
@@ -43,10 +44,19 @@ export interface ComputerSecrets {
   readonly vaultKey: string;
 }
 
-export interface Computer {
+export interface Identity {
   readonly secrets: ComputerSecrets;
+  readonly settings: Omit<ComputerSettings, "storage"> & { readonly storage?: ComputerSettings["storage"] };
+}
+
+export interface Computer extends Identity {
   readonly settings: ComputerSettings;
 }
+
+export const hasStorage = (identity: Identity | undefined): identity is Computer =>
+  !!identity?.settings.storage && (identity.settings.storage.connectionId
+    ? !!identity.secrets.marketplaceCredential
+    : !!identity.secrets.storage);
 
 export interface RecorderConnection {
   readonly controlBaseUrl: string;
@@ -73,8 +83,10 @@ export interface DesktopControls {
 export interface AppHost {
   readonly desktop?: DesktopControls;
   readonly forgetAccount: () => Promise<void>;
-  /** Nothing until storage has been connected once. */
-  readonly load: () => Promise<Computer | undefined>;
+  readonly forgetCloudflareStorage?: () => Promise<void>;
+  readonly load: () => Promise<Identity | undefined>;
+  /** Hosts which can initialise a device before a bucket has been chosen. */
+  readonly prepareIdentity?: () => Promise<void>;
   /** Changes whenever the settings do, including when another program changed them. */
   readonly stamp: () => Promise<string>;
   readonly openInBrowser: (url: string) => void;
@@ -86,5 +98,6 @@ export interface AppHost {
   readonly saveAccount: (account: { readonly credential: string; readonly deviceId: string }) => Promise<void>;
   readonly saveAgentInstructions: (setting: AgentInstructionsSetting) => Promise<void>;
   readonly saveRecordingRules: (rules: { readonly capturePolicyId: string; readonly policyVersion: string }) => Promise<void>;
-  readonly saveStorage: (details: StorageDetails) => Promise<void>;
+  readonly saveStorage: (details: ManualStorageDetails) => Promise<void>;
+  readonly saveCloudflareStorage?: (details: ManagedStorageDetails) => Promise<void>;
 }

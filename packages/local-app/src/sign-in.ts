@@ -11,14 +11,14 @@ import {
   text,
   traicerEndpoint,
 } from "./device-connection";
-import type { Computer } from "./host";
+import type { Identity } from "./host";
 
 export const RETURN_PATH = "/signed-in";
 const CLIENT_IDS = { browser: "traicer-cli", desktop: "traicer-desktop" } as const;
 const DEFAULT_MINUTES = 10;
 
 interface Attempt {
-  readonly computer: Computer;
+  readonly computer: Identity;
   readonly credential: string;
   readonly expiresAt: number;
   readonly redirectUri: string;
@@ -110,7 +110,7 @@ export const createSignIn = (options: {
       }
       status = { phase: "done" };
     },
-    start: async (computer: Computer, origin: string): Promise<string> => {
+    start: async (computer: Identity, origin: string): Promise<string> => {
       const { credential, prefix } = createCredential();
       const verifier = randomToken(48);
       const state = randomToken(32);

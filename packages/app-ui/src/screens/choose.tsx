@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { get, post } from "../api";
 import { LongList } from "../long-list";
 import { address, useAction, useLoad, useOverview, usePlace } from "../state";
-import { Badge, Button, CheckBox, Choices, Empty, Failed, LinkButton, Problem, Select, Skeleton, type Tone } from "../ui";
+import { Badge, Button, CheckBox, Choices, Empty, Failed, Icon, LinkButton, Problem, Select, Skeleton, type Tone } from "../ui";
 import {
   day,
   days,
@@ -48,12 +48,24 @@ const STATUS: Readonly<Record<string, readonly [string, Tone]>> = {
   saving: ["Saving", "info"],
 };
 
+const WARNING_LABELS: Readonly<Record<string, string>> = {
+  business_words: "Sensitive terms",
+  keys_found: "Keys or passwords",
+  many_removals: "Many removals",
+  people: "Multiple emails",
+};
+
 export function ChatStatusBadge({ chat }: { readonly chat: ListedChat }) {
   const status = STATUS[chat.status];
   if (chat.failureCode) return <Badge tone={chat.failureCode === "empty" ? "neutral" : "danger"}>{FAILURES[chat.failureCode] ?? "Not saved"}</Badge>;
   if (status) return <Badge tone={status[1]}>{status[0]}</Badge>;
   if (chat.choice === "skipped") return <Badge>Skipped</Badge>;
-  if (chat.warnings && chat.warnings.length > 0) return <Badge tone="warning">Look at this one</Badge>;
+  const first = chat.warnings?.[0];
+  if (first && chat.warnings) return (
+    <Badge tone="warning">
+      {WARNING_LABELS[first] ?? "Flagged"}{chat.warnings.length > 1 ? ` +${chat.warnings.length - 1}` : ""}
+    </Badge>
+  );
   return null;
 }
 
@@ -140,10 +152,13 @@ export function ChatRow({ chat, from, onChange, showProject = false }: {
           <span className="row-detail">
             {day(chat.endedAt)} · {toolName(chat.source)} · {size(chat.sizeBytes)}
             {showProject && chat.project ? ` · ${folderName(chat.project)}` : ""}
-            {chat.status === "checked" ? ` · ${removed === 0 ? "nothing removed" : `${plural(removed, "thing")} removed`}` : ""}
+            {chat.status === "checked" ? ` · ${number(removed)} removed` : ""}
           </span>
         </span>
-        <span className="row-badges"><ChatStatusBadge chat={chat} /></span>
+        <span className="row-badges">
+          <ChatStatusBadge chat={chat} />
+          {from.startsWith("review") ? <Icon className="row-arrow" name="chevron" /> : null}
+        </span>
       </a>
     </div>
   );
@@ -154,7 +169,7 @@ export function ChatList({ filter, from, onChange, showProject = false, version 
   readonly from: string;
   readonly onChange: () => void;
   readonly showProject?: boolean;
-  readonly version: number;
+  readonly version: number | string;
 }) {
   const key = JSON.stringify(filter);
   const rowHeight = useRowHeight(64, 92);

@@ -63,5 +63,5 @@ export const runApp = async (options: { readonly directory: string; readonly ver
 
   process.stdout.write(`${JSON.stringify({ event: "ready", url: app.windowUrl() })}\n`);
   // Recording carries on after a restart, as it did in earlier versions.
-  if ((await settings.load().catch(() => undefined))?.secrets.storage) await recorder.start().catch(() => undefined);
+  if (await settings.load().catch(() => undefined)) await recorder.start().catch(() => undefined);
 };

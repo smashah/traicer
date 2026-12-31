@@ -2,9 +2,10 @@ import type { SavedTrace, SavedTracePage, SavedTraceView } from "@traice/local-a
 import { useState } from "react";
 
 import { get, messageOf, post } from "../api";
+import { Redactions } from "../redactions";
 import { address, useAction, useLoad, useOverview, usePlace } from "../state";
 import { Badge, Button, Choices, Dialog, Empty, Failed, LinkButton, Page, Problem, Section, Skeleton } from "../ui";
-import { folderName, moment, number, removedList, toolName } from "../words";
+import { folderName, moment, number, removedTotal, toolName } from "../words";
 
 const PAGE = 50;
 const ROLES = { assistant: "AI", tool: "Result", tool_call: "AI used", user: "You" } as const;
@@ -135,7 +136,6 @@ export function SavedTraceScreen() {
   }
   if (!loaded.data) return <Page back={back} description="Getting it from your storage and unlocking it…" title="Saved trace"><Section><Skeleton rows={6} /></Section></Page>;
   const trace = loaded.data;
-  const removed = removedList(trace.removed);
   return (
     <Page
       action={<div className="buttons"><Button onClick={() => void download()}>Download</Button><Button icon="trash" onClick={() => setIsDeleting(true)}>Delete</Button></div>}
@@ -144,12 +144,8 @@ export function SavedTraceScreen() {
       title="Saved trace"
     >
       <Problem>{exportError}</Problem>
-      {removed.length > 0 ? (
-        <Section title="Taken out before it was saved">
-          <ul className="tally">{removed.map(({ count, name }) => <li key={name}><strong>{number(count)}</strong> {name}</li>)}</ul>
-        </Section>
-      ) : null}
-      <div className="messages">
+      {removedTotal(trace.removed) > 0 ? <Redactions counts={trace.removed} /> : null}
+      <div className="messages" data-agent-hidden="">
         {trace.messages.slice(0, 300).map((message, index) => (
           <article className={`message ${message.role}`} key={index}>
             <header><strong>{ROLES[message.role]}{message.name ? ` ${message.name}` : ""}</strong></header>

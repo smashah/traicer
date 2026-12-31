@@ -1,10 +1,10 @@
-import { access, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { bytesToBase64Url, generateDeviceSigningKeyPair } from "@traice/crypto";
 
 import { parseCloudflareAccountId, type CloudflareAccountId } from "@traice/local-app/cloudflare";
-import { readTraicerConfig, type Provider, type StorageProvider, type TraicerConfig } from "./config";
+import { readTraicerConfig, updateTraicerConfig, type Provider, type StorageProvider, type TraicerConfig } from "./config";
 
 export interface InitOptions {
   readonly accountId?: CloudflareAccountId;
@@ -187,12 +187,51 @@ const resolveStorage = (options: InitOptions, deviceId: string) => {
   };
 };
 
-export const createScaffold = async (
-  options: InitOptions,
-  dependencies: ScaffoldDependencies
-): Promise<{ readonly config: TraicerConfig; readonly infrastructureDirectory?: string }> => {
+export const IDENTITY_FILE = "traicer.identity.json";
+type DeviceConfig = Omit<TraicerConfig, "storage">;
+
+export const readIdentity = async (directory: string): Promise<DeviceConfig | undefined> => {
+  const file = resolve(directory, IDENTITY_FILE);
+  if (!await exists(file)) return undefined;
+  const settings = JSON.parse(await readFile(file, "utf8")) as DeviceConfig;
+  if (settings.schema !== "traicer.config/2") throw new Error("Unsupported Traicer identity");
+  return settings;
+};
+
+export const updateIdentity = async (
+  directory: string,
+  change: (settings: DeviceConfig) => DeviceConfig
+): Promise<void> => {
+  if (await exists(resolve(directory, "traicer.config.json"))) {
+    await updateTraicerConfig(directory, (current) => ({ ...current, ...change(current) }));
+    return;
+  }
+  const identity = await readIdentity(directory);
+  if (!identity) throw new Error("No device identity is set up yet");
+  const path = resolve(directory, IDENTITY_FILE);
+  const temporary = `${path}.${crypto.randomUUID()}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(change(identity), null, 2)}\n`, { flag: "wx", mode: 0o600 });
+  await rename(temporary, path);
+};
+
+// An account can be approved before storage exists. Only hand the recorder a complete configuration.
+export const promoteIdentity = async (directory: string, storage: TraicerConfig["storage"]): Promise<boolean> => {
+  const identity = await readIdentity(directory);
+  if (!identity) return false;
+  const config: TraicerConfig = { ...identity, storage };
+  await writeFile(resolve(directory, "traicer.config.json"), `${JSON.stringify(config, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+  await rm(resolve(directory, IDENTITY_FILE));
+  return true;
+};
+
+const initialise = async <T extends DeviceConfig>(
+  options: Pick<InitOptions, "directory" | "marketplaceApiBaseUrl">,
+  dependencies: ScaffoldDependencies,
+  name: string,
+  configure: (device: DeviceConfig) => T
+): Promise<T> => {
   const directory = resolve(options.directory);
-  const protectedPaths = ["traicer.config.json", ".env.schema", ".env.local"];
+  const protectedPaths = ["traicer.config.json", IDENTITY_FILE, ".env.schema", ".env.local"];
   for (const relative of protectedPaths) {
     if (await exists(resolve(directory, relative))) {
       throw new Error(`Refusing to overwrite ${resolve(directory, relative)}`);
@@ -204,8 +243,7 @@ export const createScaffold = async (
   const makeSigningKeys = dependencies.generateSigningKeyPair ?? generateDeviceSigningKeyPair;
   const deviceId = makeUuid();
   const signingKeys = await makeSigningKeys();
-  const storage = resolveStorage(options, deviceId);
-  const config: TraicerConfig = {
+  const config = configure({
     capture: { adapters: [
       { allowedPaths: ["/v1/messages"], provider: "anthropic", upstreamOrigin: "https://api.anthropic.com" },
       { allowedPaths: ["/v1/chat/completions", "/v1/responses"], provider: "openai", upstreamOrigin: "https://api.openai.com" },
@@ -218,13 +256,7 @@ export const createScaffold = async (
     marketplace: { apiBaseUrl: options.marketplaceApiBaseUrl },
     privacy: { agentInstructions: "on-request" },
     schema: "traicer.config/2",
-    storage: {
-      ...storage,
-      bucketAlias: options.storage,
-      prefix: "traices/",
-      provider: options.storage,
-    },
-  };
+  });
 
   const localSecrets = await Promise.all([
     dependencies.encryptSecret(bytesToBase64Url(makeRandomBytes(32))),
@@ -236,14 +268,34 @@ export const createScaffold = async (
 
   await mkdir(directory, { recursive: true, mode: 0o700 });
   await Promise.all([
-    writeFile(resolve(directory, "traicer.config.json"), `${JSON.stringify(config, null, 2)}\n`, { flag: "wx" }),
     writeFile(resolve(directory, ".env.schema"), envSchema, { flag: "wx" }),
     writeFile(resolve(directory, ".env.local"), localEnv, { flag: "wx", mode: 0o600 }),
     writeFile(resolve(directory, ".gitignore"), ".env.local\n.runtime.json\nproject-links.json\ntraicer-state.db*\ncache/\n.alchemy/\ninfra/node_modules/\n", { flag: "a" }),
   ]);
   await chmod(resolve(directory, ".env.local"), 0o600);
+  await writeFile(resolve(directory, name), `${JSON.stringify(config, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+  return config;
+};
 
-  const stack = alchemyStack(options.storage, storage.bucket, options.accountId);
+export const createIdentity = async (options: Pick<InitOptions, "directory" | "marketplaceApiBaseUrl">): Promise<void> => {
+  await initialise(options, { encryptSecret: encryptWithVarlock }, IDENTITY_FILE, (device) => device);
+};
+
+export const createScaffold = async (
+  options: InitOptions,
+  dependencies: ScaffoldDependencies
+): Promise<{ readonly config: TraicerConfig; readonly infrastructureDirectory?: string }> => {
+  const directory = resolve(options.directory);
+  const config = await initialise(options, dependencies, "traicer.config.json", (device) => ({
+    ...device,
+    storage: {
+      ...resolveStorage(options, device.device.id),
+      bucketAlias: options.storage,
+      prefix: "traices/",
+      provider: options.storage,
+    },
+  }));
+  const stack = alchemyStack(options.storage, config.storage.bucket, options.accountId);
   if (!stack) return { config };
   const infrastructureDirectory = resolve(directory, "infra");
   await mkdir(infrastructureDirectory, { recursive: true });

@@ -27,7 +27,7 @@ bunx @traice-market/traicer
 
 This opens Traicer in your browser, served from your own computer. The desktop app shows the same thing in a window of its own.
 
-It finds the chats that Claude Code, Codex and OpenCode have already saved on this computer. You choose projects or single chats, see each one before and after private details are taken out, and save the ones you pick to your own storage. Looking and checking need no account and no storage. Nothing is chosen for you, and a project you leave out can't be chosen by accident.
+It finds the chats that Claude Code, Codex and OpenCode have already saved on this computer. You choose projects or single chats, see each one before and after private details are taken out, and save the ones you pick to your own storage. Looking and checking need no account and no storage. **Potential earnings** shows one example sale before fees and tax, using the tokens in checked chats and a price you can change. You and a buyer agree on the actual price. Nothing is chosen for you, and a project you leave out can't be chosen by accident.
 
 ChatGPT and Claude, on the web or in their desktop apps, don't keep readable chats on your computer. Ask them for a copy of your data, then add the file they send you.
 
@@ -63,7 +63,7 @@ TRACE ID                              STATE             PROVIDER    CLIENT      
 | **Your S3-compatible bucket** | AES-256-GCM encrypted trace objects and temporary encrypted delivery objects |
 | **Traice Market, when connected** | Signed safe metadata: whether it was recorded live or imported, provider, model, client, hour-rounded capture time, token and tool-call counts, encrypted size, redaction counts, hashes and opaque commitments, pipeline versions, and storage-integrity status |
 
-Traice Market does not receive the request or response body, provider or storage credentials, encryption keys, raw object location, or a reusable storage credential. “Content-free inventory” means that the marketplace receives the metadata listed above, not that it receives no metadata. Those fields are designed to support compatibility and size checks before any seller-approved content delivery.
+Your prompts, responses, provider keys, decryption keys and any manually entered storage keys stay private. When you [connect R2 through Cloudflare](docs/STORAGE.md#connect-r2-through-cloudflare), Market also stores the bucket name and encrypted credentials. Traicer uses temporary access to upload directly to that bucket. “Content-free inventory” means that the marketplace receives the metadata listed above, not that it receives no metadata. Those fields are designed to support compatibility and size checks before any seller-approved content delivery.
 
 ## From capture to an optional sale
 
