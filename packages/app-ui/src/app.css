@@ -254,6 +254,7 @@ dialog > footer { display: flex; justify-content: flex-end; gap: 8px; padding: 1
 /* First run */
 .lonely, .welcome { display: flex; min-height: 100dvh; max-width: 600px; flex-direction: column; justify-content: center; gap: 16px; padding: 40px 24px; margin-inline: auto; }
 .lonely h1 { font-size: 22px; line-height: 30px; }
+.linked-mark { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--good-soft); color: var(--good); font-size: 26px; }
 .welcome { gap: 24px; }
 .welcome h1 { font-size: 34px; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; text-wrap: balance; }
 .lead { color: var(--fg-muted); font-size: 16px; line-height: 26px; }

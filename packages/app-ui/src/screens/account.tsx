@@ -1,39 +1,39 @@
 import { useState } from "react";
 
 import { post } from "../api";
-import { openLink, useAction, useOverview } from "../state";
+import { openLink, useAction, useOverview, usePlace } from "../state";
 import { Badge, Button, Dialog, Notice, Problem, Section } from "../ui";
 import { number, plural } from "../words";
 
 export function AccountPanel({ onContinue }: { readonly onContinue?: () => void }) {
-  const { data: { account, storage, summaries } } = useOverview();
+  const { data: { account, isDesktop, storage, summaries } } = useOverview();
+  const { page } = usePlace();
   const { error, isBusy, run } = useAction();
   const [url, setUrl] = useState<string>();
   const [isLeaving, setIsLeaving] = useState(false);
   const { signIn } = account;
   const start = () => void run(async () => {
     setUrl(undefined);
-    setUrl((await post<{ url: string }>("/sign-in")).url);
+    const { url: signInUrl } = await post<{ url: string }>("/sign-in", { returnTo: page });
+    if (isDesktop) setUrl(signInUrl);
+    else location.assign(signInUrl);
   });
 
   if (account.isConnected && signIn.phase !== "finishing") {
     if (onContinue) {
       return (
-        <Section action={<Badge tone="good">Connected</Badge>} title="Traice Market">
-          <div className="split">
-            <p>
-              <strong>{account.organisation ?? "Your computer is connected"}</strong><br />
-              <span className="hint">
-                {storage.isConnected
-                  ? "You can review what will be saved before you confirm."
-                  : "Next, connect Cloudflare or choose your own storage."}
-              </span>
-            </p>
+        <div className="linked-account" role="status">
+          <Notice action={
             <Button icon="arrow" kind="primary" onClick={onContinue}>
               {storage.isConnected ? "Review and save" : "Choose storage"}
             </Button>
-          </div>
-        </Section>
+          } title="You’re connected to Traice Market!" tone="good">
+            {account.organisation ? `Signed in to ${account.organisation}. ` : null}
+            {storage.isConnected
+              ? "Review your selected chats before saving them."
+              : "Your chats are still on this computer. Choose where to save them next."}
+          </Notice>
+        </div>
       );
     }
     return (
@@ -92,17 +92,22 @@ export function AccountPanel({ onContinue }: { readonly onContinue?: () => void 
       {signIn.phase === "waiting" || signIn.phase === "finishing" ? (
         <div className="job" role="status">
           <div>
-            <strong>{signIn.phase === "waiting" ? "Finish signing in through your browser" : "Connecting this computer…"}</strong>
+            <strong>{signIn.phase === "waiting" ? "Sign-in is still open" : "Connecting this computer…"}</strong>
             <p>
-              This page will update automatically.
+              {isDesktop || signIn.phase === "finishing" ? "This page will update automatically." : "Continue to Traice Market or cancel to stay here."}
               {url && signIn.phase === "waiting" ? <> <a data-agent-hidden href={url} rel="noopener noreferrer" target="_blank">Reopen sign-in</a></> : null}
             </p>
           </div>
-          {signIn.phase === "waiting" ? <Button isBusy={isBusy} onClick={() => void run(() => post("/sign-in", { action: "cancel" }))}>Cancel</Button> : null}
+          {signIn.phase === "waiting" ? (
+            <div className="buttons">
+              {!isDesktop ? <Button isBusy={isBusy} kind="primary" onClick={start}>Continue sign-in</Button> : null}
+              <Button isBusy={isBusy} onClick={() => void run(() => post("/sign-in", { action: "cancel" }))}>Cancel</Button>
+            </div>
+          ) : null}
         </div>
       ) : (
         <div className="buttons">
-          <Button busyLabel="Opening your browser…" icon="user" isBusy={isBusy} kind="primary" onClick={start}>Sign in or create an account</Button>
+          <Button busyLabel="Preparing secure sign-in…" icon="user" isBusy={isBusy} kind="primary" onClick={start}>Sign in or create an account</Button>
           {onContinue ? (
             <Button disabled={isBusy} kind="quiet" onClick={onContinue}>
               {storage.isConnected ? "Continue without an account" : "Set up storage manually"}
@@ -110,6 +115,9 @@ export function AccountPanel({ onContinue }: { readonly onContinue?: () => void 
           ) : null}
         </div>
       )}
+      {!isDesktop && navigator.userAgent.includes("Macintosh") ? (
+        <p className="hint" role="status">Varlock may ask for Touch ID to protect Traicer’s keys on this Mac.</p>
+      ) : null}
       <p className="hint">Seller access is limited. Signing in never lists or sells your chats.</p>
     </Section>
   );

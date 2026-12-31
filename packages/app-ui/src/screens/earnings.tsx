@@ -12,11 +12,24 @@ import { AccountPanel } from "./account";
 const priceFormat = { currency: "GBP", style: "currency" } as const;
 const pounds = new Intl.NumberFormat("en-GB", priceFormat);
 const perMillion = 1_000_000;
+const priceKey = "traicer.examplePrice";
+
+// The tab can leave for sign-in and come back. Keep only the example price here.
+const readPrice = (): number | null => {
+  try {
+    const saved = sessionStorage.getItem(priceKey);
+    if (saved === "") return null;
+    const price = Number(saved ?? 1);
+    return Number.isFinite(price) && price >= 0 ? price : 1;
+  } catch {
+    return 1;
+  }
+};
 
 function ExampleSale() {
   const { data: { chats: { selectedUsage } } } = useOverview();
   const { chats, estimatedChats, tokens } = selectedUsage;
-  const [price, setPrice] = useState<number | null>(1);
+  const [price, setPrice] = useState(readPrice);
   const pence = price === null ? null : Math.round(price * 100);
   const amount = pence === null || !Number.isSafeInteger(pence) ? null : (tokens * pence) / perMillion / 100;
   return (
@@ -36,7 +49,14 @@ function ExampleSale() {
             largeStep={1}
             locale="en-GB"
             min={0}
-            onValueChange={setPrice}
+            onValueChange={(next: number | null) => {
+              setPrice(next);
+              try {
+                sessionStorage.setItem(priceKey, String(next ?? ""));
+              } catch {
+                // Keep the estimate usable even if this tab is out of storage.
+              }
+            }}
             smallStep={0.01}
             step={0.01}
             value={price}

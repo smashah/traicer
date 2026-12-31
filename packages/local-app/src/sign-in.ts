@@ -17,17 +17,24 @@ export const RETURN_PATH = "/signed-in";
 const CLIENT_IDS = { browser: "traicer-cli", desktop: "traicer-desktop" } as const;
 const DEFAULT_MINUTES = 10;
 
+export type SignInPage = "earnings" | "storage";
+
 interface Attempt {
   readonly computer: Identity;
   readonly credential: string;
   readonly expiresAt: number;
   readonly redirectUri: string;
   readonly requestId: string;
+  readonly returnTo: SignInPage;
   readonly state: string;
   readonly verifier: string;
 }
 
-export class SignInProblem extends Error {}
+export class SignInProblem extends Error {
+  constructor(message: string, readonly returnTo?: SignInPage) {
+    super(message);
+  }
+}
 
 const challengeFor = async (verifier: string): Promise<string> =>
   bytesToBase64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
@@ -56,10 +63,10 @@ export const createSignIn = (options: {
   let attempt: Attempt | undefined;
   let status: SignInStatus = { phase: "idle" };
 
-  const fail = (message: string): never => {
+  const fail = (message: string, returnTo?: SignInPage): never => {
     attempt = undefined;
     status = { message, phase: "failed" };
-    throw new SignInProblem(message);
+    throw new SignInProblem(message, returnTo);
   };
 
   return {
@@ -68,7 +75,7 @@ export const createSignIn = (options: {
       status = { phase: "idle" };
     },
     /** Handles the browser coming back. Every way this can go wrong ends the attempt or leaves it untouched. */
-    finish: async (query: URLSearchParams): Promise<void> => {
+    finish: async (query: URLSearchParams): Promise<SignInPage> => {
       const current = attempt;
       const state = query.get("state") ?? "";
       // Not an answer to what this computer asked, so the real one can still arrive.
@@ -77,10 +84,11 @@ export const createSignIn = (options: {
       }
       // One answer per attempt, whatever it says.
       attempt = undefined;
-      if (now() >= current.expiresAt) return fail("That took too long. Start signing in again.");
-      if (query.has("error")) return fail("You chose not to connect this computer.");
+      const stop = (message: string) => fail(message, current.returnTo);
+      if (now() >= current.expiresAt) return stop("That took too long. Start signing in again.");
+      if (query.has("error")) return stop("You chose not to connect this computer.");
       const code = query.get("code");
-      if (!code || code.length > 200) return fail("Traice sent back an answer Traicer can't use. Try again.");
+      if (!code || code.length > 200) return stop("Traice sent back an answer Traicer can't use. Try again.");
       status = { phase: "finishing" };
       const { marketplace } = current.computer.settings;
       const proof = {
@@ -99,18 +107,19 @@ export const createSignIn = (options: {
           signature: await signBytes(current.computer.secrets.signingPrivateKey, canonicalBytes(proof)),
         }
       )).catch(() => undefined);
-      if (!response) return fail("Traicer couldn't reach Traice. Check your connection, then try again.");
+      if (!response) return stop("Traicer couldn't reach Traice. Check your connection, then try again.");
       const body = await response.json().catch(() => ({})) as Record<string, unknown>;
       const deviceId = text(body.device_id);
-      if (!response.ok || !deviceId) return fail("Traice couldn't connect this computer. Start signing in again.");
+      if (!response.ok || !deviceId) return stop("Traice couldn't connect this computer. Start signing in again.");
       try {
         await options.onConnected({ credential: current.credential, deviceId });
       } catch {
-        return fail("You're signed in, but Traicer couldn't finish setting up. Try again.");
+        return stop("You're signed in, but Traicer couldn't finish setting up. Try again.");
       }
       status = { phase: "done" };
+      return current.returnTo;
     },
-    start: async (computer: Identity, origin: string): Promise<string> => {
+    start: async (computer: Identity, origin: string, returnTo: SignInPage = "storage"): Promise<string> => {
       const { credential, prefix } = createCredential();
       const verifier = randomToken(48);
       const state = randomToken(32);
@@ -145,7 +154,7 @@ export const createSignIn = (options: {
         return fail("Traice couldn't start a sign-in. Try again in a minute.");
       }
       const expiresAt = now() + (Number(body.expires_in) || DEFAULT_MINUTES * 60) * 1000;
-      attempt = { computer, credential, expiresAt, redirectUri, requestId, state, verifier };
+      attempt = { computer, credential, expiresAt, redirectUri, requestId, returnTo, state, verifier };
       status = { expiresAt, phase: "waiting" };
       return url;
     },
