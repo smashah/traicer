@@ -15,6 +15,13 @@
 
 
 
+
+## 0.9.1
+<sub>2026-12-31</sub>
+
+- [#53](https://github.com/smashah/traicer/pull/53) [`4b44fab`](https://github.com/smashah/traicer/commit/4b44fabada931e10fa677fd88df16eaf36af5e95)  *(patch)*
+  Sign in to Traice Market in the same browser tab and return to your earnings estimate with your price and selected chats intact. Traicer confirms when you're connected and explains why Varlock may ask for Touch ID on a Mac. The desktop app still opens your browser to sign in.
+
 ## 0.9.0
 <sub>2026-12-31</sub>
 
