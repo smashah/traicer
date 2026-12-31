@@ -26,7 +26,7 @@ import { NOT_CONFIGURED, readMarketStorage } from "./market-storage";
 import { createRecorder } from "./recorder";
 import { RECORDED_TOOLS, scopeFrom } from "./recording-command";
 import { createSaver, sendSummaries } from "./saver";
-import { createSignIn, RETURN_PATH, SignInProblem } from "./sign-in";
+import { createSignIn, RETURN_PATH, type SignInPage, SignInProblem } from "./sign-in";
 import { checkStorage, parseStorageDetails, StorageProblem } from "./storage-details";
 import { createSavedTraces } from "./traces";
 
@@ -123,11 +123,21 @@ const parseFilter = (value: Fields): ChatFilter => {
 const escapeHtml = (value: string): string =>
   value.replaceAll(/[&<>"']/gu, (character) => `&#${character.charCodeAt(0)};`);
 
-/** What the browser shows after signing in. It's a separate tab, so it holds no private data. */
-const returnPage = (title: string, message: string): string => `<!doctype html>
+// A cross-site HTTP redirect would be refused at /. Start a new navigation from
+// this local document instead. Only the original tab has the session to resume.
+const returnPage = (connected: boolean, message: string, page?: SignInPage): string => {
+  const title = connected ? "You’re connected to Traice Market!" : "This computer isn't connected";
+  const destination = page === "earnings" ? "/#/earnings" : "/#/storage";
+  return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+${page ? `<meta http-equiv="refresh" content="0;url=${destination}">` : ""}
 <title>${escapeHtml(title)}</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/app.css"></head>
-<body><main class="lonely"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p></main></body></html>`;
+<body><main class="lonely">
+${connected ? '<span class="linked-mark" aria-hidden="true">✓</span>' : ""}
+<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>
+${page ? `<a class="button primary" href="${destination}">${page === "earnings" ? "Back to potential earnings" : "Back to storage and account"}</a>` : ""}
+</main></body></html>`;
+};
 
 export const startLocalApp = (options: LocalAppOptions) => {
   const { host } = options;
@@ -289,15 +299,15 @@ export const startLocalApp = (options: LocalAppOptions) => {
   });
 
   app.get(RETURN_PATH, async (context) => {
-    let title = "This computer is connected";
-    let message = "You can close this tab and go back to Traicer.";
     try {
-      await signIn.finish(new URL(context.req.url).searchParams);
+      const page = await signIn.finish(new URL(context.req.url).searchParams);
+      if (host.desktop) return context.html(returnPage(true, "You can close this tab and carry on in the Traicer app."));
+      return context.html(returnPage(true, page === "earnings" ? "Taking you back to your earnings estimate…" : "Taking you back to storage…", page));
     } catch (error) {
-      title = "This computer isn't connected";
-      message = error instanceof SignInProblem ? error.message : "Something went wrong. Go back to Traicer and try again.";
+      const problem = error instanceof SignInProblem ? error : undefined;
+      const message = problem?.message ?? "Something went wrong. Go back to Traicer and try again.";
+      return context.html(returnPage(false, message, host.desktop ? undefined : problem?.returnTo));
     }
-    return context.html(returnPage(title, message));
   });
 
   for (const [path, asset] of Object.entries(options.assets)) {
@@ -651,7 +661,7 @@ export const startLocalApp = (options: LocalAppOptions) => {
   });
 
   app.post("/api/sign-in", (context) => changeSetup(async () => {
-    const { action } = await readBody(context.req.raw);
+    const { action, returnTo } = await readBody(context.req.raw);
     if (signIn.status().phase === "finishing") throw new AppProblem("busy", "Traicer is finishing sign-in.", 409);
     if (action === "cancel") {
       signIn.cancel();
@@ -659,14 +669,13 @@ export const startLocalApp = (options: LocalAppOptions) => {
     }
     let current = await loadComputer();
     if (!current && host.prepareIdentity) {
-      await host.prepareIdentity();
+      await orUnavailable(host.prepareIdentity(), "Traicer couldn’t protect its keys on this computer. Try again and follow the security prompt.");
       current = await reload();
     }
     if (!current) throw new AppProblem("no_storage", "Traicer couldn't prepare this computer for sign-in.", 409);
     if (current.settings.storage?.connectionId) throw new StorageProblem("Disconnect this computer before signing in again.");
-    const url = await signIn.start(current, origin());
-    host.openInBrowser(url);
-    // Shown as a link too, for a computer where opening a browser doesn't work.
+    const url = await signIn.start(current, origin(), returnTo === "earnings" ? "earnings" : "storage");
+    if (host.desktop) host.openInBrowser(url);
     return context.json({ ...signIn.status(), url });
   }));
   app.post("/api/sign-out", (context) => changeSetup(async () => {

@@ -87,6 +87,10 @@
 .earnings-flow .section-header h2 { font-size: 16px; font-weight: 600; }
 .earnings-flow .section-content > p { max-width: 72ch; }
 .earnings-flow .button { min-height: 40px; }
+.linked-account .notice { align-items: center; padding: 20px; border-radius: 12px; }
+.linked-account .notice > .icon { width: 22px; height: 22px; margin-top: 0; }
+.linked-account .notice-text strong { margin-bottom: 2px; font-size: 16px; font-weight: 600; }
+.linked-account .notice-text > div { color: var(--fg-muted); }
 
 @container (max-width: 620px) {
   .earnings-scenario {
