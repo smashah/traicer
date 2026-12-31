@@ -1,5 +1,6 @@
 @import "@ui-sdk/core/layer.css";
 @import "./review.css";
+@import "./screens/earnings.css";
 @import "./storage.css";
 
 /* The look of the signed-in Traice web app: the same colours, sizes and shapes. */

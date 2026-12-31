@@ -8,7 +8,6 @@ import { useAction, useOverview } from "../state";
 import { Button, Empty, Icon, LinkButton, Notice, Page, Problem } from "../ui";
 import { number, plural } from "../words";
 import { AccountPanel } from "./account";
-import "./earnings.css";
 
 const priceFormat = { currency: "GBP", style: "currency" } as const;
 const pounds = new Intl.NumberFormat("en-GB", priceFormat);
