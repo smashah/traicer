@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite";
 
 import type { SignedSafeManifest } from "@traice/domain";
 
+import journal from "../migrations/meta/_journal.json";
 import { openOperationalState } from "../src";
 import legacySchemaSql from "./fixtures/legacy-schema.sql" with { type: "text" };
 
@@ -111,7 +112,7 @@ describe("durable manifest outbox", () => {
           "SELECT count(*) AS count FROM __drizzle_migrations"
         )
         .get()?.count
-    ).toBe(4);
+    ).toBe(journal.entries.length);
     verified.close();
   });
 
