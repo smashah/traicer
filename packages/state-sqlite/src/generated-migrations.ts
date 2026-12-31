@@ -74,5 +74,16 @@ export const operationalMigrations = [
       "\nCREATE INDEX `trace_lifecycle_chat_key_idx` ON `trace_lifecycle` (`chat_key`);"
     ],
     "tag": "0003_chat_history"
+  },
+  {
+    "bps": true,
+    "folderMillis": 1798702846257,
+    "hash": "21723692d0aa35ad3e34863a55714c48bcd8bb3308e2aef443a8c1689c16f2ce",
+    "idx": 4,
+    "sql": [
+      "ALTER TABLE `found_chats` ADD `token_count` integer;",
+      "\nALTER TABLE `found_chats` ADD `token_count_basis` text;"
+    ],
+    "tag": "0004_checked_token_usage"
   }
 ] satisfies OperationalMigration[];

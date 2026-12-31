@@ -15,6 +15,8 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { SellerObjectStore } from "@traice/capture-core";
 import { sha256Hex } from "@traice/crypto";
 
+import { managedR2Provider, type ManagedR2Access } from "./managed-r2";
+
 export interface S3CompatibleConfig {
   readonly addressingStyle: "path" | "virtual_hosted";
   readonly bucket: string;
@@ -116,7 +118,7 @@ const bytesFromBody = async (
 
 export const createS3CompatibleObjectStore = (
   config: S3CompatibleConfig,
-  credentials: S3CompatibleCredentials,
+  credentials: S3CompatibleCredentials | ManagedR2Access,
   multipartJournal?: MultipartUploadJournal
 ): SellerObjectStore & {
   readonly abortMultipart: (ciphertextHash: string) => Promise<boolean>;
@@ -144,7 +146,7 @@ export const createS3CompatibleObjectStore = (
     throw new Error("S3-compatible storage must use HTTPS outside loopback development");
   }
   const clientConfig: S3ClientConfig = {
-    credentials,
+    credentials: "connectionId" in credentials ? managedR2Provider(credentials, config) : credentials,
     endpoint: endpoint.toString(),
     forcePathStyle: config.addressingStyle === "path",
     region: config.signingRegion,
@@ -280,11 +282,14 @@ export const createS3CompatibleObjectStore = (
         checks.capabilityCreate = capability.protocol === "https:" || capability.hostname === "127.0.0.1" || capability.hostname === "localhost";
         checks.capabilityExpire = capability.searchParams.get("X-Amz-Expires") === "60";
       } finally {
-        await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key })).catch(() => undefined);
-        try {
-          await client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key }));
-        } catch {
-          checks.delete = true;
+        const deleted = await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }))
+          .then(() => true, () => false);
+        if (deleted) {
+          try {
+            await client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key }));
+          } catch (error) {
+            checks.delete = error instanceof Error && (error.name === "NotFound" || error.name === "NoSuchKey");
+          }
         }
       }
       const versioning = await client.send(new GetBucketVersioningCommand({ Bucket: config.bucket })).catch(() => undefined);

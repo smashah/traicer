@@ -2,23 +2,23 @@ import { type ReactNode, useEffect, useRef } from "react";
 
 import { post } from "./api";
 import { address, go, useAction, useOverview, usePlace } from "./state";
-import { AccountPanel } from "./screens/account";
+import { Earnings } from "./screens/earnings";
 import { Chat } from "./screens/chat";
 import { Choose } from "./screens/choose";
 import { AddFile, ScanSummary } from "./screens/find";
 import { Review } from "./screens/review";
 import { Save } from "./screens/save";
-import { StoragePanel } from "./screens/storage";
+import { StorageStep } from "./screens/storage";
 import { Button, Icon, Page } from "./ui";
 import { number, plural } from "./words";
 
 const STEPS = [
   { label: "Find", page: "find" },
   { label: "Choose", page: "chats" },
-  { label: "Check", page: "review" },
+  { label: "Review", page: "review" },
+  { label: "Earnings", page: "earnings" },
   { label: "Storage", page: "storage" },
   { label: "Save", page: "save" },
-  { label: "Account", page: "account" },
 ] as const;
 type StepPage = (typeof STEPS)[number]["page"];
 
@@ -69,8 +69,8 @@ export function Welcome() {
         <p className="lead">Traicer finds the coding chats already on this computer, takes out private details, and saves the ones you pick so you can offer them for sale on Traice.</p>
         <ul className="promises">
           <li><Icon name="search" /><span><strong>See what you have first.</strong> No account and no setup needed to look.</span></li>
-          <li><Icon name="shield" /><span><strong>Check before and after.</strong> See what's taken out of each chat before you save it.</span></li>
-          <li><Icon name="lock" /><span><strong>They stay yours.</strong> Chats are locked and kept in storage you own. Traice never gets them.</span></li>
+          <li><Icon name="shield" /><span><strong>Review the changes.</strong> Compare each copy and try a price for your chats.</span></li>
+          <li><Icon name="lock" /><span><strong>You control access.</strong> Traicer encrypts chats on this computer before saving them to your storage.</span></li>
         </ul>
         <div className="buttons">
           <Button
@@ -91,21 +91,14 @@ export function Welcome() {
 
   const found = chats.total;
   const screens: Readonly<Record<StepPage, () => ReactNode>> = {
-    account: () => (
-      <Page description="You're nearly done. This step is optional." title="Connect your account">
-        <AccountPanel />
-        <Footer next={<Button isBusy={isBusy} kind={data.account.isConnected ? "primary" : "plain"} onClick={finish}>{data.account.isConnected ? "Go to the app" : "Not now"}</Button>}>
-          {plural(traces.imported_transcript, "chat")} saved in your storage
-        </Footer>
-      </Page>
-    ),
+    earnings: () => <Earnings onContinue={() => open(storage.isConnected ? "save" : "storage")} />,
     chats: () => (
-      <Page description="Leave out any project that belongs to an employer or a client. Nothing is chosen until you choose it." title="Choose what you might sell">
+      <Page description="Leave out any project that belongs to an employer or a client. Nothing is chosen until you choose it." title="Choose chats to review">
         <Choose />
         <Footer next={<Button disabled={chats.selected === 0} icon="arrow" kind="primary" onClick={() => {
           void post("/check", { action: "start" }).then(refresh, () => undefined);
           open("review");
-        }}>Check them</Button>}>
+        }}>Review chats</Button>}>
           {chats.selected > 0 ? <strong>{plural(chats.selected, "chat")} chosen</strong> : "Choose at least one chat to carry on."}
         </Footer>
       </Page>
@@ -119,30 +112,16 @@ export function Welcome() {
         </Footer>
       </Page>
     ),
-    review: () => page === "chat" ? <Chat /> : (
-      <Page description="This is what Traicer takes out. Nothing has been saved yet." title="Check before and after">
-        <Review />
-        <Footer next={<Button disabled={chats.selected === 0 || data.check.state === "running"} icon="arrow" kind="primary" onClick={() => open(storage.isConnected ? "save" : "storage")}>{storage.isConnected ? "Save them" : "Connect storage"}</Button>}>
-          {data.check.state === "running" ? "Checking…" : <strong>{plural(chats.selected, "chat")} chosen</strong>}
-        </Footer>
-      </Page>
-    ),
+    review: () => page === "chat" ? <Chat /> : <Review onContinue={() => open("earnings")} />,
     save: () => (
-      <Page description="Read this once. It says exactly where your chats go." title="Save your chats">
+      <Page description="Review where your chats will go before you confirm." title="Save your chats">
         <Save />
         {save.state !== "running" && traces.imported_transcript > 0 && chats.selected === 0
-          ? <Footer next={<Button icon="arrow" kind="primary" onClick={() => open("account")}>Carry on</Button>}><strong>{plural(traces.imported_transcript, "chat")} saved</strong></Footer>
+          ? <Footer next={<Button icon="arrow" kind="primary" isBusy={isBusy} onClick={finish}>Go to the app</Button>}><strong>{plural(traces.imported_transcript, "chat")} saved</strong></Footer>
           : null}
       </Page>
     ),
-    storage: () => (
-      <Page description="A place on the internet that belongs to you. A small amount is free with Cloudflare." title="Where should your chats be kept?">
-        <StoragePanel />
-        {storage.isConnected
-          ? <Footer next={<Button icon="arrow" kind="primary" onClick={() => open("save")}>Carry on</Button>}><strong>Your storage works</strong></Footer>
-          : null}
-      </Page>
-    ),
+    storage: () => <StorageStep onContinue={() => open("save")} />,
   };
   return (
     <div className="setup">

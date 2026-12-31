@@ -29,6 +29,13 @@
       "when": 1798630393943,
       "tag": "0003_chat_history",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798702846257,
+      "tag": "0004_checked_token_usage",
+      "breakpoints": true
     }
   ]
 }

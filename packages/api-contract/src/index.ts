@@ -6,6 +6,15 @@ const ProxyTls = Schema.Struct({
   targetHosts: Schema.Array(Schema.String.pipe(Schema.minLength(1))),
 });
 
+const storageFields = {
+  addressingStyle: Schema.Literal("path", "virtual_hosted"),
+  bucket: Schema.String.pipe(Schema.minLength(1)),
+  endpoint: Schema.String.pipe(Schema.minLength(1)),
+  prefix: Schema.String,
+  signingRegion: Schema.String.pipe(Schema.minLength(1)),
+  storageCapabilityProfileId: Schema.String.pipe(Schema.minLength(1)),
+};
+
 export const CaptureBootstrapV1 = Schema.Struct({
   adapterCapability: Schema.String.pipe(Schema.minLength(16)),
   bucketAlias: Schema.String.pipe(Schema.minLength(1)),
@@ -26,15 +35,10 @@ export const CaptureBootstrapV1 = Schema.Struct({
   signerKeyId: Schema.String.pipe(Schema.minLength(1)),
   signingPrivateKey: Schema.String.pipe(Schema.minLength(1)),
   storage: Schema.Struct({
+    ...storageFields,
     accessKeyId: Schema.String.pipe(Schema.minLength(1)),
-    addressingStyle: Schema.Literal("path", "virtual_hosted"),
-    bucket: Schema.String.pipe(Schema.minLength(1)),
-    endpoint: Schema.String.pipe(Schema.minLength(1)),
-    prefix: Schema.String,
     secretAccessKey: Schema.String.pipe(Schema.minLength(1)),
     sessionToken: Schema.optional(Schema.String.pipe(Schema.minLength(1))),
-    signingRegion: Schema.String.pipe(Schema.minLength(1)),
-    storageCapabilityProfileId: Schema.String.pipe(Schema.minLength(1)),
   }),
   upstreamOrigin: Schema.String.pipe(Schema.minLength(1)),
 });
@@ -65,7 +69,10 @@ export const CaptureBootstrapV2 = Schema.Struct({
   proxyTls: Schema.optional(ProxyTls),
   signerKeyId: Schema.String.pipe(Schema.minLength(1)),
   signingPrivateKey: Schema.String.pipe(Schema.minLength(1)),
-  storage: CaptureBootstrapV1.fields.storage,
+  storage: Schema.Union(
+    Schema.Struct({ ...storageFields, connectionId: Schema.UUID }),
+    CaptureBootstrapV1.fields.storage
+  ),
 });
 
 export const BootstrapV1 = Schema.Struct({

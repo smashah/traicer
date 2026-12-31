@@ -40,7 +40,9 @@ export const createDesktopHost = ({ native, openInBrowser, recorder, settings }:
     },
   },
   forgetAccount: settings.forgetAccount,
-  load: settings.load,
+  forgetCloudflareStorage: settings.forgetCloudflareStorage,
+  load: settings.loadIdentity,
+  prepareIdentity: settings.prepareIdentity,
   openInBrowser,
   recorder,
   saveAccount: settings.saveAccount,
@@ -49,5 +51,6 @@ export const createDesktopHost = ({ native, openInBrowser, recorder, settings }:
   saveRecordingRules: (recordingRules) =>
     settings.saveSettings((current) => ({ ...current, marketplace: { ...current.marketplace, recordingRules } })),
   saveStorage: settings.saveStorage,
+  saveCloudflareStorage: settings.saveStorage,
   stamp: async () => settings.stamp(),
 });

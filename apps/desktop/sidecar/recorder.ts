@@ -18,8 +18,11 @@ export const recorderBootstrap = (
   controlToken: string,
   certificates?: Certificates
 ): BootstrapV2 => {
-  if (!secrets.storage) throw new Error("Storage isn't connected");
   const { storage } = settings;
+  const access = storage.connectionId ? { connectionId: storage.connectionId } : secrets.storage;
+  if (!access || (storage.connectionId && !secrets.marketplaceCredential)) {
+    throw new Error("Storage isn't connected");
+  }
   return {
     capture: {
       adapters: settings.capture.adapters.map((adapter) => ({ ...adapter, allowedPaths: [...adapter.allowedPaths] })),
@@ -42,7 +45,7 @@ export const recorderBootstrap = (
       signerKeyId: settings.device.signerKeyId,
       signingPrivateKey: secrets.signingPrivateKey,
       storage: {
-        ...secrets.storage,
+        ...access,
         addressingStyle: storage.addressingStyle,
         bucket: storage.bucket,
         endpoint: storage.endpoint,

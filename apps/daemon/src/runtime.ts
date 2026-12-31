@@ -117,25 +117,14 @@ export const createCaptureRuntime = (
   const remoteSink = createMarketplaceManifestClient(marketplaceConfig);
   const marketplace = createMarketplaceClient(marketplaceConfig);
   const durableSink = state.createDurableManifestSink(remoteSink);
-  const storageCredentials = {
-    accessKeyId: bootstrap.storage.accessKeyId,
-    secretAccessKey: bootstrap.storage.secretAccessKey,
-    ...(bootstrap.storage.sessionToken
-      ? { sessionToken: bootstrap.storage.sessionToken }
-      : {}),
-  };
-  const objectStore = createS3CompatibleObjectStore(
-    {
-      addressingStyle: bootstrap.storage.addressingStyle,
-      bucket: bootstrap.storage.bucket,
-      endpoint: bootstrap.storage.endpoint,
-      prefix: bootstrap.storage.prefix,
-      signingRegion: bootstrap.storage.signingRegion,
-      storageCapabilityProfileId: bootstrap.storage.storageCapabilityProfileId,
-    },
-    storageCredentials,
-    state.multipartJournal
-  );
+  const storageCredentials = "connectionId" in bootstrap.storage
+    ? { ...marketplaceConfig, connectionId: bootstrap.storage.connectionId }
+    : {
+        accessKeyId: bootstrap.storage.accessKeyId,
+        secretAccessKey: bootstrap.storage.secretAccessKey,
+        ...(bootstrap.storage.sessionToken ? { sessionToken: bootstrap.storage.sessionToken } : {}),
+      };
+  const objectStore = createS3CompatibleObjectStore(bootstrap.storage, storageCredentials, state.multipartJournal);
   const plaintextCache = createPlaintextTraceCache({
     directory: overrides.cacheDirectory ?? resolve(process.cwd(), "cache", "decrypted"),
     ...(overrides.cacheMaxBytes === undefined ? {} : { maxBytes: overrides.cacheMaxBytes }),

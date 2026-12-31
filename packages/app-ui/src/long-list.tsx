@@ -5,7 +5,7 @@ const EXTRA_ROWS = 8;
 
 interface Page<T> {
   readonly items: readonly T[];
-  readonly version: number;
+  readonly version: number | string;
 }
 
 /**
@@ -22,7 +22,7 @@ export function LongList<T>({ drawRow, keyOf, label, load, resetKey, rowHeight, 
   readonly rowHeight: number;
   readonly total: number;
   /** A newer version of the same list. Rows stay on screen while they're fetched again. */
-  readonly version: number;
+  readonly version: number | string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState<readonly [number, number]>([0, PAGE]);
@@ -37,7 +37,12 @@ export function LongList<T>({ drawRow, keyOf, label, load, resetKey, rowHeight, 
     const last = Math.min(total, Math.ceil((innerHeight - top) / rowHeight) + EXTRA_ROWS);
     setRange((now) => (now[0] === first && now[1] === last ? now : [first, Math.max(first, last)]));
   }, [rowHeight, total]);
-  useLayoutEffect(measure, [measure, resetKey]);
+  useLayoutEffect(() => {
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(document.body);
+    return () => observer.disconnect();
+  }, [measure, resetKey]);
   useEffect(() => {
     addEventListener("scroll", measure, { passive: true });
     addEventListener("resize", measure);

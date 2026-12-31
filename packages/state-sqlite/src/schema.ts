@@ -1,4 +1,4 @@
-import type { HistorySource, SignedSafeManifest } from "@traice/domain";
+import type { HistorySource, SignedSafeManifest, TokenCountBasis } from "@traice/domain";
 import type { ExchangeLabels, SessionLabels } from "@traice/session-labels";
 import { sql } from "drizzle-orm";
 import { check, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
@@ -182,6 +182,8 @@ export const foundChats = sqliteTable(
     sizeBytes: integer("size_bytes").notNull(),
     source: text("source").$type<HistorySource>().notNull(),
     startedAt: integer("started_at").notNull(),
+    tokenCount: integer("token_count"),
+    tokenCountBasis: text("token_count_basis").$type<TokenCountBasis>(),
     traceId: text("trace_id"),
     warnings: text("warnings_json", { mode: "json" }).$type<readonly string[]>(),
   },

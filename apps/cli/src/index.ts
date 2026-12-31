@@ -44,7 +44,9 @@ import { createProjectScopeResolver, parseProjectScopeId } from "./project-scope
 import {
   createScaffold,
   encryptWithVarlock,
+  IDENTITY_FILE,
   readExistingScaffold,
+  readIdentity,
   type InitOptions,
   upgradeManagedInfrastructure,
   upgradeManagedSecretSchema,
@@ -183,7 +185,7 @@ const reset = async () => {
     throw new Error(`Traicer may still be running; run \`traicer stop --directory ${JSON.stringify(directory)}\` before reset`);
   }
   const existing = await readExistingScaffold(directory);
-  if (!existing) {
+  if (!existing && !await readIdentity(directory)) {
     console.log(`Nothing to reset in ${directory}`);
     return;
   }
@@ -198,11 +200,11 @@ const reset = async () => {
       return;
     }
   }
-  if (hasFlag("--state-store") && existing.config.storage.provider !== "cloudflare-r2") {
+  if (hasFlag("--state-store") && existing?.config.storage.provider !== "cloudflare-r2") {
     throw new Error("--state-store is only supported for Cloudflare R2 storage");
   }
 
-  if (existing.infrastructureDirectory) {
+  if (existing?.infrastructureDirectory) {
     await upgradeManagedInfrastructure(existing.infrastructureDirectory);
     if (await run(["pnpm", "install"], existing.infrastructureDirectory) !== 0) {
       throw new Error("Could not install the managed infrastructure dependencies");
@@ -221,6 +223,7 @@ const reset = async () => {
 
   const managedPaths = [
     "traicer.config.json",
+    IDENTITY_FILE,
     ".env.schema",
     ".env.local",
     ".app.json",

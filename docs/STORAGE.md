@@ -4,6 +4,16 @@ Traicer writes encrypted trace envelopes directly to a bucket controlled by the 
 
 Storage initialization is AI-provider agnostic. The same bucket configuration backs both Anthropic and OpenAI capture adapters, so `traicer init` does not take an AI-provider flag.
 
+## Connect R2 through Cloudflare
+
+Run `bunx @traice-market/traicer open`. After checking your selection, open **Potential earnings**, sign in or register with Traice Market and approve this computer. In **Storage**, choose **Connect with Cloudflare**. On Market, sign in with Cloudflare and choose or create a private R2 bucket in the default jurisdiction. Return to Traicer to confirm the bucket before saving.
+
+Cloudflare asks for profile, R2 bucket, object and account API token permissions. Market keeps the account ID and bucket name, encrypts the OAuth credentials and a separate bucket token, and issues this computer temporary object credentials restricted to `traices/`. The keys that decrypt your chats stay on this computer.
+
+To stop renewals, disconnect the bucket on Market, then disconnect it in Traicer. Existing access can last up to 30 minutes. Your files stay in R2 and Cloudflare stays linked to your account until you revoke the authorization.
+
+For manual setup, choose **Use my own R2 access key**, Amazon S3 or another S3-compatible service. Manual keys stay on your computer.
+
 ## Required behaviour
 
 An S3-compatible service must support:

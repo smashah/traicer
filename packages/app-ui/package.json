@@ -22,6 +22,8 @@
     "@types/bun": "catalog:",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
+    "@ui-sdk/core": "0.1.0-beta.26",
+    "@ui-sdk/react": "0.1.0-beta.26",
     "@vitejs/plugin-react": "catalog:desktop",
     "react": "catalog:desktop",
     "react-dom": "catalog:desktop",

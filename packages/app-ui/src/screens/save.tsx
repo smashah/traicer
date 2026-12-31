@@ -5,7 +5,6 @@ import { address, useAction, useOverview } from "../state";
 import { Button, CheckBox, Empty, LinkButton, Notice, Problem, Progress, Section } from "../ui";
 import { number, plural, size } from "../words";
 import { ChatList } from "./choose";
-import { StorageForm } from "./storage";
 
 /** Says exactly what the button does and where things go, then does it. */
 export function Save() {
@@ -17,7 +16,11 @@ export function Save() {
   const isWorking = save.state === "running";
   const hasQueue = chats.queued > 0;
 
-  if (!storage.isConnected) return <StorageForm />;
+  if (!storage.isConnected) return (
+    <Notice action={<LinkButton href="#/earnings">See potential earnings</LinkButton>} title="Choose storage before saving">
+      Try a price for your checked chats, then choose where to store them.
+    </Notice>
+  );
   return (
     <div className="stack">
       {isWorking || hasQueue ? (
@@ -66,10 +69,11 @@ export function Save() {
                 <strong>What Traice gets</strong>
                 <span>
                   {account.isConnected
-                    ? "Only a summary: the tool, the AI model, the date, the size, and how many private details were taken out. Never the chat, its title or your project's name. Buyers can see totals from these."
+                    ? "A summary with the tool, model, date, size and removal count. Buyers can see totals. Traice Market doesn’t receive the chat text or its title."
                     : "Nothing for now. If you connect an account later, it gets only a summary: the tool, the AI model, the date, the size, and how many private details were taken out."}
                 </span>
               </li>
+              {storage.managed ? <li><strong>Cloudflare access</strong><span>Traice Market holds the Cloudflare connection and grants temporary access to this computer. Your decryption key stays here.</span></li> : null}
               <li><strong>How they're marked</strong><span>As imported from your history. Buyers can see they weren't recorded live.</span></li>
             </ul>
             {unchecked > 0 ? (

@@ -53,6 +53,11 @@ export interface RecorderStatus {
   readonly traice: "connected" | "disconnected" | "unavailable";
 }
 
+export interface CloudflareStatus {
+  readonly configured: boolean;
+  readonly connection: { readonly bucket: string; readonly id: string } | null;
+}
+
 export interface AppOverview {
   readonly account: {
     readonly apiBaseUrl: string;
@@ -72,6 +77,12 @@ export interface AppOverview {
     readonly selected: number;
     readonly selectedBytes: number;
     readonly selectedChecked: number;
+    readonly selectedUsage: {
+      readonly chats: number;
+      readonly estimatedChats: number;
+      readonly pendingChats: number;
+      readonly tokens: number;
+    };
     readonly sizeBytes: number;
     readonly skipped: number;
     readonly sources: Readonly<Partial<Record<HistorySource, number>>>;
@@ -88,7 +99,13 @@ export interface AppOverview {
   readonly save: SaveStatus;
   readonly scan: ScanStatus;
   readonly step?: string;
-  readonly storage: { readonly bucket?: string; readonly isConnected: boolean; readonly place?: string };
+  readonly storage: {
+    readonly bucket?: string;
+    readonly connectionId?: string;
+    readonly isConnected: boolean;
+    readonly managed?: boolean;
+    readonly place?: string;
+  };
   readonly summaries: { readonly sent: number; readonly waiting: number };
   readonly traces: Readonly<Record<TraceProvenance, number>>;
   readonly version: string;

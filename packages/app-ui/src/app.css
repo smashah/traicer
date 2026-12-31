@@ -1,3 +1,7 @@
+@import "@ui-sdk/core/layer.css";
+@import "./review.css";
+@import "./storage.css";
+
 /* The look of the signed-in Traice web app: the same colours, sizes and shapes. */
 :root {
   color-scheme: light;
@@ -119,12 +123,10 @@ input:disabled { cursor: not-allowed; }
 .check-line { display: flex; max-width: 640px; align-items: flex-start; gap: 10px; }
 .check-line input { margin-top: 3px; }
 .check-box { display: grid; width: 32px; height: 32px; flex: none; margin: 0 -8px; place-items: center; }
-.choices { display: inline-flex; align-self: flex-start; max-width: 100%; padding: 2px; border-radius: 8px; background: var(--muted); }
-.choices label { position: relative; min-width: 0; }
-.choices input { position: absolute; width: 100%; height: 100%; margin: 0; opacity: 0; }
-.choices span { display: flex; min-height: calc(var(--control) - 4px); align-items: center; justify-content: center; padding: 3px 12px; border: 1px solid transparent; border-radius: 6px; color: var(--fg-muted); font-size: 13px; font-weight: 500; line-height: 18px; text-align: center; }
-.choices input:checked + span { border-color: var(--line-strong); background: var(--surface); color: var(--fg); }
-.choices input:focus-visible + span { outline: 2px solid var(--ring); outline-offset: 1px; }
+.choices { display: inline-flex; align-self: flex-start; max-width: 100%; gap: 2px; padding: 3px; border-radius: 10px; background: var(--muted); }
+.choices [data-slot="segmented-control-item"] { display: flex; min-width: 0; min-height: calc(var(--control) - 4px); align-items: center; justify-content: center; gap: 6px; padding: 4px 12px; border: 1px solid transparent; border-radius: 7px; color: var(--fg-muted); background: transparent; font-size: 13px; font-weight: 500; line-height: 18px; text-align: center; transition: background .15s, box-shadow .15s; }
+.choices [data-unchecked]:hover { background: var(--hover); color: var(--fg); }
+.choices [data-checked] { border-color: var(--line-strong); background: var(--surface); color: var(--accent-text); box-shadow: 0 1px 3px rgb(0 0 0 / .08); }
 .select { flex: 0 1 auto; }
 .select select { width: auto; max-width: 100%; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
@@ -194,9 +196,6 @@ input:disabled { cursor: not-allowed; }
 .facts li { display: grid; grid-template-columns: 160px 1fr; gap: 16px; }
 .facts strong { font-weight: 500; }
 .facts span { max-width: 620px; color: var(--fg-muted); }
-.tally { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--fg-muted); }
-.tally strong { color: var(--fg); font-variant-numeric: tabular-nums; }
-.tally.column { flex-direction: column; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chips li { display: flex; max-width: 100%; align-items: center; gap: 2px; padding-left: 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--subtle); font-size: 13px; }
 .chips li > span { min-width: 0; overflow-wrap: anywhere; }
@@ -207,7 +206,7 @@ input:disabled { cursor: not-allowed; }
 .job p { color: var(--fg-muted); font-size: 13px; }
 .job > .button, .job > .buttons { flex: none; }
 .progress { height: 6px; overflow: hidden; border-radius: 3px; background: var(--emphasis); }
-.progress > div { width: 100%; height: 100%; background: var(--accent); transform-origin: left; transition: transform .3s; }
+.progress [data-slot="progress-indicator"] { height: 100%; border-radius: inherit; background: var(--accent); transition: width .35s ease; }
 .steps { padding-left: 20px; list-style: decimal; }
 .drop { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px; border: 1px dashed var(--line-control); border-radius: 8px; }
 .drop p { flex: 1 1 220px; color: var(--fg-muted); font-size: 13px; }
@@ -278,7 +277,6 @@ dialog > footer { display: flex; justify-content: flex-end; gap: 8px; padding: 1
   .chat-side { display: contents; }
   .chat-main { order: 1; }
   .chat-side > :last-child { order: 2; }
-  .tally.column { flex-flow: row wrap; }
 }
 @media (max-width: 960px) {
   .setup-bar ol { display: none; }
@@ -321,8 +319,7 @@ dialog > footer { display: flex; justify-content: flex-end; gap: 8px; padding: 1
   .row.trace .row-link { flex-wrap: wrap; gap: 6px; }
   .row.trace .row-text { flex-basis: 100%; }
   .toolbar > .choices { width: 100%; }
-  .choices label { flex: 1 1 auto; }
-  .choices span { height: 100%; padding-inline: 8px; }
+  .choices [data-slot="segmented-control-item"] { flex: 1 1 auto; padding-inline: 8px; }
   .select { flex: 1; }
   .select select { width: 100%; }
   .toolbar-end { width: 100%; margin: 0; }
@@ -351,5 +348,5 @@ dialog > footer { display: flex; justify-content: flex-end; gap: 8px; padding: 1
   *, ::before, ::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
 @media (forced-colors: active) {
-  .nav-link[aria-current], .choices input:checked + span { outline: 1px solid Highlight; }
+  .nav-link[aria-current], .choices [data-checked] { outline: 1px solid Highlight; }
 }

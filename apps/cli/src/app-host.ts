@@ -1,18 +1,17 @@
 import { stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import type { AppHost, ComputerSecrets } from "@traice/local-app";
+import type { AppHost, ComputerSecrets, StorageDetails } from "@traice/local-app";
 import { openInBrowser } from "@traice/local-app/open-browser";
 
-import {
-  readTraicerConfig,
-  saveAgentInstructionsSetting,
-  updateTraicerConfig,
-} from "./config";
+import { saveAgentInstructionsSetting, updateTraicerConfig } from "./config";
 import { locateDaemon } from "./daemon-locator";
 import { waitForDaemonStop } from "./lifecycle";
-import { hasLocalSecret, saveLocalSecrets } from "./local-secrets";
-import { encryptWithVarlock, readExistingScaffold, upgradeManagedSecretSchema, varlockCommand } from "./scaffold";
+import { saveLocalSecrets } from "./local-secrets";
+import {
+  createIdentity, encryptWithVarlock, IDENTITY_FILE, readExistingScaffold, readIdentity,
+  updateIdentity, upgradeManagedSecretSchema, varlockCommand,
+} from "./scaffold";
 import { saveStorage } from "./setup";
 
 const SECRETS_COMMAND = "__app-secrets";
@@ -99,23 +98,36 @@ export const createFileHost = (options: {
   const changedAt = (name: string): Promise<number> =>
     stat(resolve(directory, name)).then(({ mtimeMs }) => mtimeMs, () => 0);
 
+  const store = async (details: StorageDetails): Promise<void> => {
+    const existing = await readExistingScaffold(directory);
+    await saveStorage(options, existing?.config, details);
+  };
+  const forgetCloudflareStorage = async (): Promise<void> => {
+    await updateTraicerConfig(directory, ({ storage: { connectionId: _id, ...storage }, ...settings }) => ({
+      ...settings,
+      storage,
+    }));
+  };
+
   return {
     stamp: async () =>
-      (await Promise.all([changedAt("traicer.config.json"), changedAt(".env.local")])).join(":"),
+      (await Promise.all([changedAt("traicer.config.json"), changedAt(IDENTITY_FILE), changedAt(".env.local")])).join(":"),
     forgetAccount: async () => {
       await saveLocalSecrets(directory, { TRAICER_MARKETPLACE_CREDENTIAL: "" }, encryptWithVarlock);
-      await updateTraicerConfig(directory, ({ marketplace: { apiBaseUrl }, ...current }) => ({
+      await updateIdentity(directory, ({ marketplace: { apiBaseUrl }, ...current }) => ({
         ...current,
         marketplace: { apiBaseUrl },
       }));
     },
+    forgetCloudflareStorage,
     load: async () => {
-      const existing = await readExistingScaffold(directory);
-      if (!existing || !await hasLocalSecret(directory, "TRAICER_STORAGE_SECRET_ACCESS_KEY")) return undefined;
+      const settings = (await readExistingScaffold(directory))?.config ?? await readIdentity(directory);
+      if (!settings) return undefined;
       const { controlToken: _controlToken, ...secrets } = await resolveSecrets();
-      return { secrets, settings: await readTraicerConfig(directory) };
+      return { secrets, settings };
     },
     openInBrowser,
+    prepareIdentity: () => createIdentity(options),
     recorder: {
       connection,
       start: async () => {
@@ -142,7 +154,7 @@ export const createFileHost = (options: {
     },
     saveAccount: async ({ credential, deviceId }) => {
       await saveLocalSecrets(directory, { TRAICER_MARKETPLACE_CREDENTIAL: credential }, encryptWithVarlock);
-      await updateTraicerConfig(directory, ({ marketplace: { apiBaseUrl }, ...current }) => ({
+      await updateIdentity(directory, ({ marketplace: { apiBaseUrl }, ...current }) => ({
         ...current,
         device: { ...current.device, id: deviceId },
         marketplace: { apiBaseUrl },
@@ -150,18 +162,12 @@ export const createFileHost = (options: {
     },
     saveAgentInstructions: (setting) => saveAgentInstructionsSetting(directory, setting),
     saveRecordingRules: async (recordingRules) => {
-      await updateTraicerConfig(directory, (current) => ({
+      await updateIdentity(directory, (current) => ({
         ...current,
         marketplace: { ...current.marketplace, recordingRules },
       }));
     },
-    saveStorage: async (details) => {
-      const existing = await readExistingScaffold(resolve(directory));
-      await saveStorage(
-        { directory, marketplaceApiBaseUrl: options.marketplaceApiBaseUrl },
-        existing?.config,
-        details
-      );
-    },
+    saveStorage: store,
+    saveCloudflareStorage: store,
   };
 };

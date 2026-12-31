@@ -10,7 +10,7 @@ import {
 import { createS3CompatibleObjectStore } from "@traice/storage-s3";
 import { createPlaintextTraceCache, createTraceReader } from "@traice/trace-reader";
 
-import { readTraicerConfig, requiredSecret, type Provider } from "./config";
+import { manualStorageAccess, readTraicerConfig, requiredSecret, type Provider } from "./config";
 import { locateDaemon } from "./daemon-locator";
 import type { TraceReadProgress, TraceSummary } from "./owner-access";
 
@@ -91,13 +91,11 @@ export const createLocalOwnerAccess = async (directory: string) => {
         prefix: config.storage.prefix,
         signingRegion: config.storage.signingRegion,
         storageCapabilityProfileId: `s3-compatible:${config.storage.provider}`,
-      }, {
-        accessKeyId: requiredSecret("TRAICER_STORAGE_ACCESS_KEY_ID"),
-        secretAccessKey: requiredSecret("TRAICER_STORAGE_SECRET_ACCESS_KEY"),
-        ...(process.env.TRAICER_STORAGE_SESSION_TOKEN
-          ? { sessionToken: process.env.TRAICER_STORAGE_SESSION_TOKEN }
-          : {}),
-      });
+      }, config.storage.connectionId ? {
+        apiBaseUrl: config.marketplace.apiBaseUrl,
+        connectionId: config.storage.connectionId,
+        credential: requiredSecret("TRAICER_MARKETPLACE_CREDENTIAL"),
+      } : manualStorageAccess());
       return objectStore.getEnvelope(...input);
     };
     return createTraceReader({

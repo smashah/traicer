@@ -5,7 +5,16 @@ import { parseCloudflareAccountId } from "./cloudflare";
 export const STORAGE_KINDS = ["cloudflare-r2", "aws-s3", "other"] as const;
 export type StorageKind = (typeof STORAGE_KINDS)[number];
 
-export interface StorageDetails {
+export interface ManagedStorageDetails {
+  readonly bucket: string;
+  readonly connectionId: string;
+  readonly endpoint: string;
+  readonly region: "auto";
+}
+
+export type StorageDetails = ManualStorageDetails | ManagedStorageDetails;
+
+export interface ManualStorageDetails {
   readonly accessKeyId: string;
   readonly bucket: string;
   readonly endpoint: string;
@@ -55,7 +64,7 @@ const resolveEndpoint = (kind: StorageKind, region: string, values: Readonly<Rec
 
 export const parseStorageDetails = (
   values: Readonly<Record<string, string | undefined>>
-): StorageDetails => {
+): ManualStorageDetails => {
   const kind = STORAGE_KINDS.find((candidate) => candidate === values.kind);
   if (!kind) throw new StorageProblem("Choose where your storage is");
   const region = kind === "cloudflare-r2" ? "auto" : (values.region?.trim() || "us-east-1");
@@ -97,22 +106,32 @@ const explain = (error: unknown): string => {
 };
 
 /** Saves, reads back and deletes a small test file. The raw error can hold the bucket address, so it stops here. */
-export const checkStorage = async (details: StorageDetails): Promise<void> => {
-  const store = createS3CompatibleObjectStore({
-    addressingStyle: "path",
-    bucket: details.bucket,
-    endpoint: details.endpoint,
-    prefix: "traices/",
-    signingRegion: details.region,
-    storageCapabilityProfileId: "s3-compatible:existing-s3",
-  }, details);
+export const checkStorage = async (
+  details: StorageDetails,
+  market?: { readonly apiBaseUrl: string; readonly credential: string }
+): Promise<void> => {
+  const access = "connectionId" in details
+    ? market && { ...market, connectionId: details.connectionId }
+    : details;
+  if (!access) throw new StorageProblem("Sign in to Traice Market first.");
   let checks: Readonly<Record<string, boolean>>;
   try {
+    const store = createS3CompatibleObjectStore({
+      addressingStyle: "path",
+      bucket: details.bucket,
+      endpoint: details.endpoint,
+      prefix: "traices/",
+      signingRegion: details.region,
+      storageCapabilityProfileId: "s3-compatible:existing-s3",
+    }, access);
     ({ checks } = await store.probe());
   } catch (error) {
+    if ("connectionId" in details) {
+      throw new StorageProblem("Traicer couldn't access that R2 bucket. Check the Cloudflare connection in Traice Market and try again.");
+    }
     throw new StorageProblem(explain(error));
   }
   if (!Object.values(checks).every(Boolean)) {
-    throw new StorageProblem("Your storage saved a test file but didn't return or delete it correctly. The key needs to read, write and delete objects.");
+    throw new StorageProblem("Your storage saved a test file but didn't return or delete it correctly. Traicer needs permission to read, write and delete objects.");
   }
 };

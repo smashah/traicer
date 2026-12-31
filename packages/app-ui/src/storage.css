@@ -1,0 +1,49 @@
+.storage-provider { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+.storage-provider > .choices { justify-self: start; }
+.cloudflare-picker {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid color-mix(in srgb, var(--accent-text) 20%, var(--line));
+  border-radius: 12px;
+  background: linear-gradient(110deg, var(--accent-soft), var(--surface));
+}
+.storage-heading { display: flex; align-items: flex-start; gap: 12px; }
+.storage-heading h3 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.storage-heading p { margin-top: 3px; color: var(--fg-muted); }
+.storage-heading p, .cloudflare-picker .hint { max-width: 62ch; }
+.storage-symbol { display: grid; place-items: center; width: 40px; height: 40px; flex: none; color: var(--accent-text); background: var(--surface); border-radius: 12px; }
+.storage-symbol .icon { width: 24px; height: 24px; }
+.storage-wait { display: grid; gap: 8px; }
+.storage-wait a { margin-right: 12px; }
+.manual-r2 { border-top: 1px solid var(--line); }
+.manual-r2 button[data-slot="collapsible-trigger"] {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  min-height: 44px;
+  background: none;
+  border: 0;
+  color: var(--fg-muted);
+  font-weight: 500;
+}
+.manual-r2 button[data-slot="collapsible-trigger"]:hover { color: var(--accent-text); }
+.manual-r2 [data-slot="collapsible-trigger"] .icon { transform: rotate(90deg); transition: transform .15s; }
+.manual-r2 [data-slot="collapsible-trigger"][data-open] .icon { transform: rotate(-90deg); }
+.manual-r2 .manual-storage { padding-block: 12px; }
+@media (max-width: 767px) {
+  .storage-provider > .choices, .cloudflare-picker .buttons > .button { width: 100%; }
+  .cloudflare-picker { padding: 16px; }
+  .setup-bar .brand { gap: 4px; }
+  .setup .setup-bar { gap: 8px; }
+  .setup .setup-bar > .button { padding-inline: 6px; }
+}
+@media (max-width: 400px) {
+  .setup-bar .brand-mark { display: none; }
+  .setup .setup-bar nav > p { font-size: 12px; }
+  .setup .setup-bar { padding-inline: 10px; }
+}

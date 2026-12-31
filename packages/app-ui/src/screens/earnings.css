@@ -1,0 +1,99 @@
+.earnings-flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  container-type: inline-size;
+}
+
+.earnings-card {
+  border: 1px solid color-mix(in srgb, var(--accent-text) 25%, var(--line));
+  border-radius: 12px;
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.earnings-scenario {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 36%);
+  align-items: center;
+  gap: 24px;
+  padding: 24px;
+  border-radius: 11px 11px 0 0;
+  background: linear-gradient(106deg, var(--accent-soft), var(--surface));
+}
+
+.earnings-scenario h2,
+.earnings-price [data-slot="field-label"] {
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.earnings-scenario output {
+  display: block;
+  margin-block: 4px;
+  color: var(--accent-text);
+  font-size: clamp(34px, 6cqi, 48px);
+  font-weight: 650;
+  letter-spacing: -.045em;
+  line-height: 1.18;
+  overflow-wrap: anywhere;
+}
+
+.earnings-scenario p,
+.earnings-method p {
+  color: var(--fg-muted);
+}
+
+.earnings-price {
+  display: grid;
+  gap: 6px;
+}
+
+.earnings-price input[data-slot="number-input-control"] {
+  min-height: 44px;
+  border-color: var(--line-control);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.earnings-method {
+  padding-inline: 24px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.earnings-method [data-slot="collapsible-trigger"] {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+.earnings-method [data-slot="collapsible-trigger"][data-open] .icon {
+  transform: rotate(90deg);
+}
+
+.earnings-method p {
+  max-width: 72ch;
+  padding-bottom: 12px;
+}
+
+.earnings-flow .section-header h2 { font-size: 16px; font-weight: 600; }
+.earnings-flow .section-content > p { max-width: 72ch; }
+.earnings-flow .button { min-height: 40px; }
+
+@container (max-width: 620px) {
+  .earnings-scenario {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding: 16px;
+  }
+  .earnings-method { padding-inline: 16px; }
+  .earnings-flow .button { width: 100%; min-height: 44px; }
+}

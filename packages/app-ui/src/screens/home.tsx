@@ -20,13 +20,13 @@ export const todos = ({ account, chats, check, recorder, save, storage }: AppOve
   ...(chats.failed > 0
     ? [{ detail: "See why, then try again.", href: address("save"), icon: "alert" as const, title: `${plural(chats.failed, "chat")} couldn't be saved` }]
     : []),
-  ...(chats.selected > 0 && chats.selectedChecked < chats.selected && check.state !== "running"
-    ? [{ detail: "See what gets taken out before anything is saved.", href: address("review"), icon: "shield" as const, title: `Check ${plural(chats.selected - chats.selectedChecked, "chosen chat")}` }]
+  ...(chats.selected > 0 && chats.selectedChecked < chats.selected
+    ? [{ detail: "See what gets taken out before anything is saved.", href: address("review"), icon: "shield" as const, title: check.state === "running" ? "View privacy check" : `Check ${plural(chats.selected - chats.selectedChecked, "chosen chat")}` }]
     : []),
   ...(chats.selected > 0 && chats.selectedChecked === chats.selected
-    ? [{ detail: storage.isConnected ? "They go to your own storage, locked." : "Connect your storage first.", href: address("save"), icon: "lock" as const, title: `Save ${plural(chats.selected, "checked chat")}` }]
+    ? [{ detail: "Try a price and review the next steps before saving.", href: address("earnings"), icon: "lock" as const, title: `See potential earnings for ${plural(chats.selected, "checked chat")}` }]
     : []),
-  ...(storage.isConnected ? [] : [{ detail: "Your chats are kept in storage you own.", href: address("storage"), icon: "cloud" as const, title: "Connect your storage" }]),
+  ...(storage.isConnected || chats.selected > 0 ? [] : [{ detail: "Your chats are kept in storage you own.", href: address("storage"), icon: "cloud" as const, title: "Connect your storage" }]),
   ...(storage.isConnected && account.nextUrl
     ? [{ detail: "Tell buyers what you work on, and what you're allowed to sell.", href: address("storage"), icon: "user" as const, title: "Finish your seller profile" }]
     : []),
