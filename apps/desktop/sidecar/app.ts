@@ -33,6 +33,7 @@ export const runApp = async (options: { readonly directory: string; readonly ver
     assets,
     directory,
     host: createDesktopHost({ native, openInBrowser, recorder, settings }),
+    onStorageReturn: () => process.stdout.write(`${JSON.stringify({ event: "storage-return" })}\n`),
     version,
   });
 

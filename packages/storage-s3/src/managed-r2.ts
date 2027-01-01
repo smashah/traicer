@@ -12,6 +12,9 @@ const R2_ENDPOINT = /^https:\/\/[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/u;
 const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u;
 const DELIVERY_LIFETIME_MS = 15 * 60_000;
 
+/** Only locally written messages can reach the storage setup screen. */
+export class ManagedR2SessionError extends Error {}
+
 export const managedR2Provider = (
   { apiBaseUrl, connectionId, credential, fetch: send = globalThis.fetch }: ManagedR2Access,
   storage: { readonly bucket: string; readonly endpoint: string; readonly prefix: string }
@@ -32,8 +35,16 @@ export const managedR2Provider = (
       method: "POST",
       redirect: "error",
       signal: AbortSignal.timeout(20_000),
-    }));
-    if (!response.ok) throw new Error("Traice Market couldn't renew access to your Cloudflare bucket");
+    })).catch(() => undefined);
+    if (response?.status === 401) {
+      throw new ManagedR2SessionError("Sign in to Traice Market again on this computer to renew access.");
+    }
+    if (response?.status === 403) {
+      throw new ManagedR2SessionError("Traice Market declined temporary access. Open Manage choice to review the connection. You can keep the same bucket.");
+    }
+    if (!response?.ok) {
+      throw new ManagedR2SessionError("Traice Market couldn’t issue temporary access. Try Use this bucket again in a moment.");
+    }
     const body: unknown = await response.json().catch(() => undefined);
     const data: Record<string, unknown> = isRecord(body) && body.success === true && isRecord(body.data) ? body.data : {};
     const { accessKeyId, secretAccessKey, sessionToken, expiresAt } = data;
@@ -46,7 +57,7 @@ export const managedR2Provider = (
       typeof sessionToken !== "string" || !sessionToken ||
       !(expiration.getTime() > Date.now())
     ) {
-      throw new Error("Traice Market didn't return a valid temporary Cloudflare session");
+      throw new ManagedR2SessionError("The temporary Cloudflare session is invalid or expired. Try Use this bucket again.");
     }
     return { accessKeyId, expiration, secretAccessKey, sessionToken };
   };

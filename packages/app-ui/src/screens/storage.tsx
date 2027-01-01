@@ -10,7 +10,7 @@ type Kind = "aws-s3" | "cloudflare-r2" | "other";
 const EMPTY = { accessKeyId: "", account: "", bucket: "", endpoint: "", region: "", secretAccessKey: "" };
 
 function CloudflarePicker({ onDone }: { readonly onDone: () => void }) {
-  const { data: { storage } } = useOverview();
+  const { data: { isDesktop, storage } } = useOverview();
   const { error, isBusy, run, clear } = useAction();
   const { data, error: loadError, reload } = useLoad((signal) => get<CloudflareStatus>("/storage/cloudflare", signal), "cloudflare");
   const [picker, setPicker] = useState<{ url: string; previous: string | undefined }>();
@@ -20,7 +20,7 @@ function CloudflarePicker({ onDone }: { readonly onDone: () => void }) {
 
   useEffect(() => {
     if (!picker) return;
-    const timeout = setTimeout(() => setPicker(undefined), 5 * 60_000);
+    const timeout = setTimeout(() => setPicker(undefined), 15 * 60_000);
     window.addEventListener("focus", reload);
     return () => {
       clearTimeout(timeout);
@@ -41,7 +41,8 @@ function CloudflarePicker({ onDone }: { readonly onDone: () => void }) {
 
   const open = () => void run(async () => {
     const { url } = await post<{ url: string }>("/storage/cloudflare/open");
-    setPicker({ url, previous: choice?.id });
+    if (isDesktop) setPicker({ url, previous: choice?.id });
+    else location.assign(url);
   });
   const confirm = (action: "connect" | "disconnect", id: string) => {
     void run(() => post(`/storage/cloudflare/${action}`, { id })).then((ok) => {
