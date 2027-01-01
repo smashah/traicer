@@ -17,6 +17,13 @@
 
 
 
+
+## 0.9.3
+<sub>2027-01-01</sub>
+
+- [#57](https://github.com/smashah/traicer/pull/57) [`1c644ec`](https://github.com/smashah/traicer/commit/1c644ec89b376ea3f9f774747cdec63c6e998929)  *(patch)*
+  Explain which part of R2 setup needs attention, show what’s happening while chats are saved and compare saved transcripts with their originals on this computer.
+
 ## 0.9.2
 <sub>2027-01-01</sub>
 
