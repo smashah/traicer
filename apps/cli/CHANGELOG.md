@@ -16,6 +16,13 @@
 
 
 
+
+## 0.9.2
+<sub>2027-01-01</sub>
+
+- [#55](https://github.com/smashah/traicer/pull/55) [`50d9b17`](https://github.com/smashah/traicer/commit/50d9b17a2ed8875bd2e571201c02cbc5ec473568)  *(patch)*
+  Return to Traicer after connecting an R2 bucket on Traice Market. The CLI keeps setup in the same browser tab and the desktop app brings its window forward. Traicer now explains when temporary access failed before it could check the bucket.
+
 ## 0.9.1
 <sub>2026-12-31</sub>
 
