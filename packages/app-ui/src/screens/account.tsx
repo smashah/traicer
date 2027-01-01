@@ -65,7 +65,10 @@ export function AccountPanel({ onContinue }: { readonly onContinue?: () => void 
               <Button
                 isBusy={isBusy}
                 kind="quiet"
-                onClick={() => void run(() => post("/storage/cloudflare/open"))}
+                onClick={() => void run(async () => {
+                  const { url } = await post<{ url: string }>("/storage/cloudflare/open");
+                  if (!isDesktop) location.assign(url);
+                })}
               >
                 Manage storage on Traice Market
               </Button>

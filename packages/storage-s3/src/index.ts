@@ -17,6 +17,8 @@ import { sha256Hex } from "@traice/crypto";
 
 import { managedR2Provider, type ManagedR2Access } from "./managed-r2";
 
+export { ManagedR2SessionError } from "./managed-r2";
+
 export interface S3CompatibleConfig {
   readonly addressingStyle: "path" | "virtual_hosted";
   readonly bucket: string;

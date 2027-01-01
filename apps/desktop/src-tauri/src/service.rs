@@ -157,6 +157,10 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
 }
 
 fn receive(app: &AppHandle, input: &Input, message: Message) {
+    if message.event.as_deref() == Some("storage-return") {
+        windows::show(app);
+        return;
+    }
     if let (Some("ready"), Some(url)) = (message.event.as_deref(), message.url.as_deref()) {
         windows::show_app(app, url);
         return;

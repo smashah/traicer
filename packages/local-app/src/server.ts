@@ -20,7 +20,7 @@ import {
   type ProjectList,
   type StorageForm,
 } from "./contract";
-import { agreeRecordingRules, readSetupProgress } from "./device-connection";
+import { agreeRecordingRules, randomToken, readSetupProgress } from "./device-connection";
 import { type AppHost, type Computer, hasStorage, type Identity } from "./host";
 import { NOT_CONFIGURED, readMarketStorage } from "./market-storage";
 import { createRecorder } from "./recorder";
@@ -42,6 +42,7 @@ export interface LocalAppOptions {
   readonly host: AppHost;
   readonly marketplaceFetch?: MarketplaceFetch;
   readonly onQuit?: () => void;
+  readonly onStorageReturn?: () => void;
   readonly place?: HistoryPlace;
   readonly version: string;
 }
@@ -54,6 +55,8 @@ const PAGE_LIMIT = 200;
 const PREVIEW_LIMIT = 60;
 const TIDY_MS = 60_000;
 const ACCOUNT_REFRESH_MS = 60_000;
+const STORAGE_RETURN_PATH = "/storage-return";
+const STORAGE_RETURN_MS = 15 * 60_000;
 const SYSTEM_NAMES: Partial<Record<NodeJS.Platform, string>> = { darwin: "macOS", linux: "Linux", win32: "Windows" };
 const CHAT_STATUSES = ["checked", "failed", "found", "queued", "recorded", "saved", "saving"] as const;
 const TRACE_ID = /^[A-Za-z0-9_-]{8,128}$/;
@@ -125,9 +128,9 @@ const escapeHtml = (value: string): string =>
 
 // A cross-site HTTP redirect would be refused at /. Start a new navigation from
 // this local document instead. Only the original tab has the session to resume.
-const returnPage = (connected: boolean, message: string, page?: SignInPage): string => {
+const returnPage = (connected: boolean, message: string, page?: SignInPage | "confirm-storage"): string => {
   const title = connected ? "You’re connected to Traice Market!" : "This computer isn't connected";
-  const destination = page === "earnings" ? "/#/earnings" : "/#/storage";
+  const destination = page === "earnings" ? "/#/earnings" : page === "confirm-storage" ? "/#/storage?from=earnings" : "/#/storage";
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 ${page ? `<meta http-equiv="refresh" content="0;url=${destination}">` : ""}
@@ -143,6 +146,7 @@ export const startLocalApp = (options: LocalAppOptions) => {
   const { host } = options;
   const state = openOperationalState(join(options.directory, "traicer-state.db"));
   const access = createAccess();
+  let storageReturn: { state: string; expiresAt: number; managing: boolean } | undefined;
   const library = createChatLibrary({
     ...(options.place ? { place: options.place } : {}),
     shelfDirectory: join(options.directory, "cache", "added-files"),
@@ -308,6 +312,23 @@ export const startLocalApp = (options: LocalAppOptions) => {
       const message = problem?.message ?? "Something went wrong. Go back to Traicer and try again.";
       return context.html(returnPage(false, message, host.desktop ? undefined : problem?.returnTo));
     }
+  });
+
+  // A return can only bring the app forward. The signed-in window independently
+  // reads the chosen bucket from Market and still asks before using it.
+  app.get(STORAGE_RETURN_PATH, (context) => {
+    if (!storageReturn || storageReturn.expiresAt <= Date.now() || context.req.query("state") !== storageReturn.state) {
+      return context.text("This return link has expired. Open Storage in Traicer to confirm your bucket.", 400);
+    }
+    const { managing } = storageReturn;
+    storageReturn = undefined;
+    if (host.desktop) {
+      options.onStorageReturn?.();
+      return context.html(returnPage(true, "Confirm the bucket in Traicer. You can close this tab."));
+    }
+    return context.html(managing
+      ? returnPage(true, "Taking you back to storage…", "storage")
+      : returnPage(true, "Taking you back to confirm your bucket…", "confirm-storage"));
   });
 
   for (const [path, asset] of Object.entries(options.assets)) {
@@ -501,10 +522,14 @@ export const startLocalApp = (options: LocalAppOptions) => {
   });
 
   app.post("/api/storage/cloudflare/open", async (context) => {
-    const { configured, connection, url } = await readMarketStorage(await loadComputer(), options.marketplaceFetch);
+    const computer = await loadComputer();
+    const { configured, connection, url } = await readMarketStorage(computer, options.marketplaceFetch);
     if (!configured && !connection) throw new StorageProblem(NOT_CONFIGURED);
-    host.openInBrowser(url);
-    return context.json({ url });
+    const picker = new URL(url);
+    storageReturn = { state: randomToken(32), expiresAt: Date.now() + STORAGE_RETURN_MS, managing: hasStorage(computer) };
+    picker.searchParams.set("traicerReturn", `${server.port}.${storageReturn.state}`);
+    if (host.desktop) host.openInBrowser(picker.href);
+    return context.json({ url: picker.href });
   });
 
   app.post("/api/storage/cloudflare/connect", (context) => changeSetup(async () => {
@@ -748,8 +773,9 @@ export const startLocalApp = (options: LocalAppOptions) => {
       const port = listener.port!;
       const url = new URL(request.url);
       const problem = addressProblem(request, port);
-      // Traice sends the browser back here, so this one page may be opened from another site.
-      const isReturn = problem === "origin" && request.method === "GET" && url.pathname === RETURN_PATH
+      // Only the two state-checked return pages can be opened from another site.
+      const isReturn = problem === "origin" && request.method === "GET"
+        && (url.pathname === RETURN_PATH || url.pathname === STORAGE_RETURN_PATH)
         && request.headers.get("origin") === null && request.headers.get("sec-fetch-mode") === "navigate";
       const response = problem && !isReturn
         ? new Response("Forbidden", { status: 403 })

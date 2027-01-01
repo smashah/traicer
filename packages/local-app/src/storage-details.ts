@@ -1,4 +1,4 @@
-import { createS3CompatibleObjectStore } from "@traice/storage-s3";
+import { createS3CompatibleObjectStore, ManagedR2SessionError } from "@traice/storage-s3";
 
 import { parseCloudflareAccountId } from "./cloudflare";
 
@@ -127,7 +127,8 @@ export const checkStorage = async (
     ({ checks } = await store.probe());
   } catch (error) {
     if ("connectionId" in details) {
-      throw new StorageProblem("Traicer couldn't access that R2 bucket. Check the Cloudflare connection in Traice Market and try again.");
+      if (error instanceof ManagedR2SessionError) throw new StorageProblem(error.message);
+      throw new StorageProblem("Traicer couldn’t complete the file check in R2. Check your connection and retry with the same bucket.");
     }
     throw new StorageProblem(explain(error));
   }
