@@ -10,9 +10,15 @@ type Kind = "aws-s3" | "cloudflare-r2" | "other";
 const EMPTY = { accessKeyId: "", account: "", bucket: "", endpoint: "", region: "", secretAccessKey: "" };
 
 function CloudflarePicker({ onDone }: { readonly onDone: () => void }) {
-  const { data: { isDesktop, storage } } = useOverview();
-  const { error, isBusy, run, clear } = useAction();
-  const { data, error: loadError, reload } = useLoad((signal) => get<CloudflareStatus>("/storage/cloudflare", signal), "cloudflare");
+  const { data: { isDesktop, storage }, refresh } = useOverview();
+  const { error, errorCode, isBusy, run, clear } = useAction("Traicer couldn’t update the R2 connection. Refresh the bucket details before continuing.");
+  const [attempt, setAttempt] = useState(0);
+  const [isReopening, setIsReopening] = useState(false);
+  const { data, error: loadError, reload } = useLoad(
+    (signal) => get<CloudflareStatus>("/storage/cloudflare", signal),
+    `cloudflare:${attempt}`,
+    "Check again to reload the bucket you chose on Traice Market. You don’t need to create another bucket."
+  );
   const [picker, setPicker] = useState<{ url: string; previous: string | undefined }>();
   const current = storage.connectionId;
   const choice = data?.connection;
@@ -47,14 +53,29 @@ function CloudflarePicker({ onDone }: { readonly onDone: () => void }) {
   const confirm = (action: "connect" | "disconnect", id: string) => {
     void run(() => post(`/storage/cloudflare/${action}`, { id })).then((ok) => {
       if (ok) onDone();
-      else reload();
     });
   };
 
-  if (loadError) return (
-    <Notice action={<Button onClick={reload}>Try again</Button>} tone="warning">{loadError}</Notice>
+  // The probe and save already succeeded. Reopening settings must not repeat either one.
+  if (errorCode === "bucket_saved") return (
+    <Notice
+      action={<Button busyLabel="Reloading…" isBusy={isReopening} onClick={() => {
+        setIsReopening(true);
+        void refresh().finally(() => setIsReopening(false));
+      }}>Reload settings</Button>}
+      title="R2 access confirmed. Your bucket choice is saved."
+      tone="warning"
+    >
+      {error}
+    </Notice>
   );
-  if (!data) return <p role="status">Looking for your Cloudflare connection…</p>;
+  if (loadError) return (
+    <Notice action={<Button onClick={() => setAttempt((value) => value + 1)}>Check connection</Button>} title="Traicer couldn’t load your R2 connection" tone="warning">
+      <p>{loadError}</p>
+      <p>Checking the connection won’t upload any chats.</p>
+    </Notice>
+  );
+  if (!data) return <p role="status">Checking which R2 bucket you chose on Traice Market…</p>;
   if (!data.configured) return (
     <Notice action={<Button onClick={reload}>Refresh</Button>} tone={current ? "warning" : "neutral"}>
       {current
@@ -71,12 +92,15 @@ function CloudflarePicker({ onDone }: { readonly onDone: () => void }) {
           <p>{detached
             ? "Access was removed on Traice Market. Disconnect this computer to stop recording. Your files stay in R2."
             : current ? "Traice Market manages access to this bucket. Disconnect it there first to change buckets."
-            : choice ? "You chose this bucket on Traice Market. Traicer will write, read and delete a small file to check access."
+            : choice ? "Traicer will write, read and delete a small test file in this bucket. Your chats stay on this computer until you confirm the save."
             : "Sign in with Cloudflare on Traice Market, then choose a bucket or create one."}</p>
         </div>
       </div>
       {!current ? (
-        <p className="hint">Traice Market keeps the encrypted connection and grants this computer temporary access to the <code>traices/</code> folder. Your chats go straight to R2.</p>
+        <p className="hint">
+          Traice Market grants this computer temporary access to the <code>traices/</code> folder. Your encrypted chats go straight to R2.
+          {choice && !isDesktop ? " Varlock may ask you to unlock your local settings." : null}
+        </p>
       ) : null}
       <Problem>{error}</Problem>
       {picker ? (
@@ -209,7 +233,8 @@ export function StorageStep({ onContinue }: { readonly onContinue: () => void })
     >
       {storage.isConnected ? (
         <Notice action={<Button icon="arrow" kind="primary" onClick={onContinue}>Review and save</Button>} title="Storage connected" tone="good">
-          {storage.bucket} · {storage.place}
+          <strong>{storage.bucket}{storage.place ? ` · ${storage.place}` : ""}</strong>
+          <p>Review your selection next. Traicer will only upload these chats when you confirm.</p>
         </Notice>
       ) : (
         <>

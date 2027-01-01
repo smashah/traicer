@@ -7,7 +7,7 @@ import { Chat } from "./screens/chat";
 import { Choose } from "./screens/choose";
 import { AddFile, ScanSummary } from "./screens/find";
 import { Review } from "./screens/review";
-import { Save } from "./screens/save";
+import { SavedPage, SavePage } from "./screens/save";
 import { StorageStep } from "./screens/storage";
 import { Button, Icon, Page } from "./ui";
 import { number, plural } from "./words";
@@ -58,7 +58,7 @@ export function Welcome() {
     await refresh();
     go(address("home"));
   });
-  const step = page === "chat" ? "review" : page;
+  const step = page === "chat" ? "review" : page === "saved" ? "save" : page;
   const index = STEPS.findIndex((item) => item.page === step);
 
   if (!isStep(step)) {
@@ -113,13 +113,12 @@ export function Welcome() {
       </Page>
     ),
     review: () => page === "chat" ? <Chat /> : <Review onContinue={() => open("earnings")} />,
-    save: () => (
-      <Page description="Review where your chats will go before you confirm." title="Save your chats">
-        <Save />
-        {save.state !== "running" && traces.imported_transcript > 0 && chats.selected === 0
+    save: () => page === "saved" ? <SavedPage /> : (
+      <SavePage>
+        {save.state !== "running" && chats.queued === 0 && traces.imported_transcript > 0 && chats.selected === 0
           ? <Footer next={<Button icon="arrow" kind="primary" isBusy={isBusy} onClick={finish}>Go to the app</Button>}><strong>{plural(traces.imported_transcript, "chat")} saved</strong></Footer>
           : null}
-      </Page>
+      </SavePage>
     ),
     storage: () => <StorageStep onContinue={() => open("save")} />,
   };

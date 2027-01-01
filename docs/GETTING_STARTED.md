@@ -24,8 +24,9 @@ Use the CLI for recording with `traicer run`, file-based configuration, automate
 3. Open Traicer and press **Find my chats**. It looks through the history that Claude Code, Codex and OpenCode keep on this computer. Nothing is sent anywhere.
 4. Choose what you might sell. Leave out any project that belongs to an employer or a client.
 5. Check the chats before and after. Traicer marks the ones to read first. Add any names or words it should also take out.
-6. Connect a storage bucket you own. Traicer tests the key with a write, a read and a delete before keeping it.
-7. Confirm that you're allowed to sell the work, then save. Connecting a Traice account is the last step, and you can skip it.
+6. On **Potential earnings**, sign in to Traice Market to connect Cloudflare or choose manual setup. Traicer writes, reads and deletes a small file to check access to your bucket.
+7. Confirm that you’re allowed to sell the work, then save. Traicer redacts and encrypts each chat on this computer before uploading it.
+8. Choose **View saved chats** to open a saved transcript, even while others are uploading. Keep the original on this computer if you want to compare it with the redacted copy later.
 
 ## CLI path
 

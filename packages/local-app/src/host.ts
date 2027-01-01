@@ -44,6 +44,9 @@ export interface ComputerSecrets {
   readonly vaultKey: string;
 }
 
+/** Only local, user-facing instructions. Never include a file path or a provider error. */
+export class SettingsProblem extends Error {}
+
 export interface Identity {
   readonly secrets: ComputerSecrets;
   readonly settings: Omit<ComputerSettings, "storage"> & { readonly storage?: ComputerSettings["storage"] };

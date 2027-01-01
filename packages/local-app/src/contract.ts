@@ -162,6 +162,8 @@ export interface SavedTrace {
   readonly isOnTraice: boolean;
   /** Known only while the chat it came from is still on this computer. Never part of the trace. */
   readonly project?: string;
+  /** Local history title. Never included in an export or a summary. */
+  readonly title?: string;
   readonly provenance: TraceProvenance;
   readonly state: string;
   readonly traceId: string;
@@ -178,6 +180,17 @@ export interface SavedTraceView {
   readonly model: string;
   readonly provenance: TraceProvenance;
   readonly removed: Readonly<Record<string, number>>;
+}
+
+/** Only requested when the owner chooses to reveal the local original. */
+export type SavedComparison =
+  | { readonly status: "missing" | "changed" }
+  | { readonly status: "available"; readonly changes: readonly SavedChange[] };
+
+export interface SavedChange {
+  readonly index: number;
+  readonly before: readonly Segment[];
+  readonly after: readonly Segment[];
 }
 
 export interface BuyerRequest {

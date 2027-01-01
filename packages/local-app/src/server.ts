@@ -21,7 +21,7 @@ import {
   type StorageForm,
 } from "./contract";
 import { agreeRecordingRules, randomToken, readSetupProgress } from "./device-connection";
-import { type AppHost, type Computer, hasStorage, type Identity } from "./host";
+import { type AppHost, type Computer, hasStorage, type Identity, SettingsProblem } from "./host";
 import { NOT_CONFIGURED, readMarketStorage } from "./market-storage";
 import { createRecorder } from "./recorder";
 import { RECORDED_TOOLS, scopeFrom } from "./recording-command";
@@ -155,6 +155,7 @@ export const startLocalApp = (options: LocalAppOptions) => {
   const recorder = createRecorder(host);
   const traces = createSavedTraces({
     cacheDirectory: join(options.directory, "cache", "decrypted"),
+    library,
     ...(options.marketplaceFetch ? { marketplaceFetch: options.marketplaceFetch } : {}),
     state,
   });
@@ -277,6 +278,7 @@ export const startLocalApp = (options: LocalAppOptions) => {
 
   app.onError((error, context) => {
     if (error instanceof AppProblem) return context.json({ code: error.code, message: error.message }, error.status);
+    if (error instanceof SettingsProblem) return context.json({ code: "settings", message: error.message }, 422);
     if (error instanceof StorageProblem) return context.json({ code: "storage", message: error.message }, 422);
     if (error instanceof SignInProblem) return context.json({ code: "sign_in", message: error.message }, 422);
     if (error instanceof ChatProblem) return context.json({ code: error.code, message: CHAT_PROBLEMS[error.code] }, 422);
@@ -512,8 +514,17 @@ export const startLocalApp = (options: LocalAppOptions) => {
     }
   });
 
+  const storageComputer = async () => {
+    try {
+      return await loadComputer();
+    } catch (error) {
+      if (error instanceof SettingsProblem) throw error;
+      throw new SettingsProblem("Traicer couldn’t read the settings on this computer. Check that Traicer can open its settings folder.");
+    }
+  };
+
   app.get("/api/storage/cloudflare", async (context) => {
-    const { configured, connection } = await readMarketStorage(await loadComputer(), options.marketplaceFetch);
+    const { configured, connection } = await readMarketStorage(await storageComputer(), options.marketplaceFetch);
     const status: CloudflareStatus = {
       configured,
       connection: connection ? { bucket: connection.bucket, id: connection.connectionId } : null,
@@ -522,7 +533,7 @@ export const startLocalApp = (options: LocalAppOptions) => {
   });
 
   app.post("/api/storage/cloudflare/open", async (context) => {
-    const computer = await loadComputer();
+    const computer = await storageComputer();
     const { configured, connection, url } = await readMarketStorage(computer, options.marketplaceFetch);
     if (!configured && !connection) throw new StorageProblem(NOT_CONFIGURED);
     const picker = new URL(url);
@@ -534,7 +545,7 @@ export const startLocalApp = (options: LocalAppOptions) => {
 
   app.post("/api/storage/cloudflare/connect", (context) => changeSetup(async () => {
     const { id } = await readBody(context.req.raw);
-    const current = await loadComputer();
+    const current = await storageComputer();
     const { configured, connection, market } = await readMarketStorage(current, options.marketplaceFetch);
     if (!configured || !host.saveCloudflareStorage) throw new StorageProblem(NOT_CONFIGURED);
     if (!connection || id !== connection.connectionId) {
@@ -544,15 +555,27 @@ export const startLocalApp = (options: LocalAppOptions) => {
       throw new StorageProblem("Disconnect the previous bucket on this computer first.");
     }
     await checkStorage(connection, market);
-    await host.saveCloudflareStorage(connection);
-    await reload();
+    try {
+      await host.saveCloudflareStorage(connection);
+    } catch {
+      throw new StorageProblem("The R2 file check passed, but Traicer couldn’t finish saving your settings. Check that this computer has space and that Traicer can write to its settings folder.");
+    }
+    try {
+      const ready = await reload();
+      if (!hasStorage(ready) || ready.settings.storage.connectionId !== id) {
+        throw new SettingsProblem("Check which bucket is connected to this computer before you continue.");
+      }
+    } catch (error) {
+      const message = error instanceof SettingsProblem ? error.message : "Traicer couldn’t reopen its settings on this computer. Check the connection again to continue.";
+      throw new AppProblem("bucket_saved", message, 422);
+    }
     void restartRecorder().catch(() => undefined);
     return context.json({ ok: true });
   }));
 
   app.post("/api/storage/cloudflare/disconnect", (context) => changeSetup(async () => {
     const { id } = await readBody(context.req.raw);
-    const current = await loadComputer();
+    const current = await storageComputer();
     if (!host.forgetCloudflareStorage || !current?.settings.storage?.connectionId || id !== current.settings.storage.connectionId) {
       throw new StorageProblem("This computer isn't connected to that bucket.");
     }
@@ -605,7 +628,7 @@ export const startLocalApp = (options: LocalAppOptions) => {
     return context.json(saver.status());
   });
 
-  app.get("/api/traces", (context) => context.json(traces.list(
+  app.get("/api/traces", async (context) => context.json(await traces.list(
     wholeNumber(context.req.query("limit"), 50, PAGE_LIMIT) || 1,
     wholeNumber(context.req.query("offset"), 0, Number.MAX_SAFE_INTEGER),
     oneOf(context.req.query("provenance"), TRACE_PROVENANCES)
@@ -626,6 +649,11 @@ export const startLocalApp = (options: LocalAppOptions) => {
     context.json(await orUnavailable(
       traces.view(await connectedComputer(), traceId(context)),
       "Traicer couldn't open this trace. Check that your storage is working."
+    )));
+  app.get("/api/traces/:id/compare", async (context) =>
+    context.json(await orUnavailable(
+      traces.compare(await connectedComputer(), traceId(context)),
+      "Traicer couldn’t compare this chat. Check your storage connection and try again."
     )));
   app.get("/api/traces/:id/file", async (context) =>
     context.json(await orUnavailable(

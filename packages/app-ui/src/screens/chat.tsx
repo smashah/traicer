@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { get, messageOf, post } from "../api";
 import { Redactions } from "../redactions";
-import { useAction, useLoad, usePlace } from "../state";
-import { Badge, Button, CheckBox, Choices, Empty, Failed, Notice, Page, Problem, Section, Skeleton } from "../ui";
+import { address, useAction, useLoad, usePlace } from "../state";
+import { Badge, Button, CheckBox, Choices, Empty, Failed, LinkButton, Notice, Page, Problem, Section, Skeleton } from "../ui";
 import {
   days,
   FAILURES,
@@ -209,6 +209,14 @@ export function Chat() {
       title={chat.title ?? "Chat without a title"}
     >
       <Problem>{error}</Problem>
+      {chat.status === "saved" ? (
+        <Notice
+          action={<LinkButton href={address("saved", { rest: chat.traceId ?? "" })}>{chat.traceId ? "View saved copy" : "View saved chats"}</LinkButton>}
+          title="You’re previewing the local chat"
+        >
+          This preview shows what Traicer would remove today. Changes here won’t update your saved copy.
+        </Notice>
+      ) : null}
       {chat.failureCode ? <Notice tone="warning">{FAILURES[chat.failureCode] ?? "This chat wasn't saved."}.</Notice> : null}
       {chat.warnings && chat.warnings.length > 0 ? (
         <Notice title="Read this one before you choose it" tone="warning">
