@@ -214,7 +214,7 @@ export function Chat() {
           action={<LinkButton href={address("saved", { rest: chat.traceId ?? "" })}>{chat.traceId ? "View saved copy" : "View saved chats"}</LinkButton>}
           title="You’re previewing the local chat"
         >
-          This preview uses your current redaction rules. Changes here won’t update the copy in your storage.
+          This preview shows what Traicer would remove today. Changes here won’t update your saved copy.
         </Notice>
       ) : null}
       {chat.failureCode ? <Notice tone="warning">{FAILURES[chat.failureCode] ?? "This chat wasn't saved."}.</Notice> : null}

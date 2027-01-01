@@ -17,7 +17,7 @@ export function SavedPage() {
       {...(fromSave ? { back: { href: "#/save", label: save.state === "idle" ? "Back to results" : "Back to save progress" } } : {})}
       description={<>
         {save.state === "running" ? "Saving continues in the background. " : null}
-        Open an imported chat to compare the redacted copy with the original if it’s still on this computer.
+        Open an imported chat to see what Traicer removed. You can compare both copies if the original is still on this computer.
       </>}
       title="Saved traces"
     >
@@ -41,7 +41,7 @@ export function SavePage({ children }: { readonly children?: ReactNode }) {
     <Page
       {...(isWelcomed ? { back: { href: "#/earnings", label: "Potential earnings" } } : {})}
       description={storage.isConnected && (active || hasResults)
-        ? <>Traicer redacts and encrypts each chat on this computer before sending it to <strong>{storage.bucket}</strong>{storage.place ? ` on ${storage.place}` : ""}.</>
+        ? <>Traicer removes the private details it finds and encrypts each chat on this computer before sending it to <strong>{storage.bucket}</strong>{storage.place ? ` on ${storage.place}` : ""}.</>
         : "Review where your chats will go before you confirm."}
       title={title}
     >
@@ -109,8 +109,8 @@ function Save() {
         <Section
           action={hasSaved ? <LinkButton href="#/saved?from=save" icon="archive" kind={active ? "plain" : "primary"}>View saved chats</LinkButton> : null}
           description={hasSaved
-            ? "Open an imported chat to compare the original with its redacted copy."
-            : "You can open each redacted copy as soon as it’s saved."}
+            ? "Open an imported chat and choose Compare with original to see what Traicer removed."
+            : "You can open each chat as soon as it’s saved."}
           title="Review saved chats"
         >
           <ul className="facts">

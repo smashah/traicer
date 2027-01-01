@@ -151,7 +151,7 @@ function Messages({ trace, changes }: { readonly trace: SavedTraceView; readonly
                   <h3>Before · Current local original</h3>
                   <div className="chat-text">{edit.before.map((part, i) => part.kind ? <del key={i}>{part.text}</del> : part.text)}</div>
                 </section>
-                <section aria-label="Saved redacted copy">
+                <section aria-label="Saved copy">
                   <h3>After · Saved copy</h3>
                   <div className="chat-text">{edit.after.map((part, i) => part.kind ? <mark key={i}>{part.text}</mark> : part.text)}</div>
                 </section>
@@ -183,7 +183,7 @@ function Comparison({ trace, traceId }: { readonly trace: SavedTraceView; readon
       {error || (data && data.status !== "available") ? (
         <Notice action={<Button onClick={reload}>Check again</Button>} title="Only the saved copy is available" tone="warning">
           {error ?? (data?.status === "changed"
-            ? "The local chat or your redaction rules have changed. Traicer can’t safely match the messages to this saved copy."
+            ? "The original chat or your privacy settings may have changed. Traicer can’t match the messages to this saved copy."
             : "Traicer couldn’t find or read the original on this computer. If you imported an export, add the same file again.")}
         </Notice>
       ) : !data ? <p role="status">Matching the original on this computer to your saved chat…</p>
@@ -203,8 +203,8 @@ const Transcript = memo(function Transcript({ trace, traceId }: { readonly trace
           <h2>Saved transcript · {plural(trace.messages.length, "message")}</h2>
           <p className="hint">
             {imported
-              ? "Comparing reveals private details from the original on this computer as it is now. Your saved copy stays redacted."
-              : "This session was recorded live. Traicer kept only the redacted transcript."}
+              ? "Comparing shows the original as it is on this computer now, including private details. Your saved copy won’t change."
+              : "Traicer recorded this session live. It removed the private details it found before saving and didn’t keep the original."}
           </p>
         </div>
         {imported ? (
