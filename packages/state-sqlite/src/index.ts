@@ -56,6 +56,7 @@ export interface TraceInventoryOptions {
   readonly offset: number;
   readonly provenance?: TraceProvenance;
   readonly provider?: CaptureProvider;
+  readonly savedOnly?: boolean;
   readonly since?: string;
   readonly state?: LifecycleState;
 }
@@ -771,6 +772,7 @@ export const openOperationalState = (path: string) => {
     },
     traceInventory: (options: TraceInventoryOptions): readonly SafeTraceSummary[] => {
       const conditions = [
+        ...(options.savedOnly ? [inArray(traceLifecycle.state, ["encrypted", "manifest_pending", "committed"])] : []),
         ...(options.state ? [eq(traceLifecycle.state, options.state)] : []),
         ...(options.provider ? [eq(traceLifecycle.provider, options.provider)] : []),
         ...(options.provenance ? [eq(traceLifecycle.provenance, options.provenance)] : []),

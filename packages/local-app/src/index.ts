@@ -8,6 +8,6 @@ export type {
   Identity,
   RecorderConnection,
 } from "./host";
-export { hasStorage } from "./host";
+export { hasStorage, SettingsProblem } from "./host";
 export { type AppAsset, type LocalApp, type LocalAppOptions, startLocalApp } from "./server";
 export type { StorageDetails } from "./storage-details";

@@ -11,8 +11,7 @@ import { AddFile, ScanSummary } from "./screens/find";
 import { Home } from "./screens/home";
 import { RecordingPanel, RequestsPanel } from "./screens/recording";
 import { Review } from "./screens/review";
-import { Save } from "./screens/save";
-import { SavedTraces, SavedTraceScreen } from "./screens/saved";
+import { SavedPage, SavePage } from "./screens/save";
 import { SettingsPanel } from "./screens/settings";
 import { StoragePanel, StorageStep } from "./screens/storage";
 import { applyTheme, readTheme } from "./theme";
@@ -82,7 +81,8 @@ const screens: Readonly<Record<string, () => ReactNode>> = {
   recording: () => <Page description="Save new sessions as you work, instead of importing them later." title="Recording"><RecordingPanel /></Page>,
   requests: () => <Page description="What buyers on Traice asked you for. Nothing is sent until you press the button." title="Buyer requests"><RequestsPanel /></Page>,
   review: () => <Review />,
-  save: () => <Page back={{ href: "#/earnings", label: "Potential earnings" }} description="Review where your chats will go before you confirm." title="Save chats"><Save /></Page>,
+  save: () => <SavePage />,
+  saved: () => <SavedPage />,
   settings: () => <Page description="How Traicer looks, and what it keeps out." title="Settings"><SettingsPanel /></Page>,
   storage: () => <StoragePage />,
 };
@@ -125,13 +125,11 @@ function Navigation({ active, onPick }: { readonly active: string; readonly onPi
 
 function App() {
   const { data } = useOverview();
-  const { page, rest } = usePlace();
+  const { page } = usePlace();
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   if (!data.isWelcomed) return <Welcome />;
   const active = PARENTS[page] ?? page;
-  const screen = page === "saved" && rest ? () => <SavedTraceScreen /> : page === "saved"
-    ? () => <Page description="Everything Traicer has put in your storage. Only this computer can unlock it." title="Saved traces"><SavedTraces /></Page>
-    : screens[page] ?? screens.home!;
+  const screen = screens[page] ?? screens.home!;
   return (
     <div className="shell">
       <a className="skip" href="#main" onClick={(event) => {

@@ -7,8 +7,8 @@ import { StorageProblem, type ManagedStorageDetails } from "./storage-details";
 const CONNECTION_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu;
 const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u;
 const ENDPOINT = /^https:\/\/[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/u;
-const unavailable = "Traice Market couldn't confirm the Cloudflare connection. Try again.";
-export const NOT_CONFIGURED = "Cloudflare sign-in isn't available on Traice Market yet. You can connect storage manually.";
+const unavailable = "Traice Market didn’t return a valid bucket choice. Check again in a moment. You don’t need to create another bucket.";
+export const NOT_CONFIGURED = "Cloudflare sign-in is unavailable on Traice Market. Check again later or use your own R2 access key.";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -36,11 +36,12 @@ export const readMarketStorage = async (
     redirect: "error",
     signal: AbortSignal.timeout(15_000),
   })).catch(() => undefined);
-  if (response?.status === 401 || response?.status === 403) {
-    throw new StorageProblem("Traice Market couldn't verify this computer. Disconnect it and sign in again.");
-  }
-  if (response?.status === 404) throw new StorageProblem(NOT_CONFIGURED);
-  if (!response?.ok) throw new StorageProblem(unavailable);
+  if (!response) throw new StorageProblem("Traicer couldn’t reach Traice Market. Check your internet connection, then check again.");
+  if (response.status === 401) throw new StorageProblem("Traice Market couldn’t verify this computer. Sign in to Traice Market again.");
+  if (response.status === 403) throw new StorageProblem("This computer doesn’t have access to the bucket selection. Check your device access in Traice Market.");
+  if (response.status === 404) throw new StorageProblem(NOT_CONFIGURED);
+  if (response.status === 429) throw new StorageProblem("Traice Market received too many requests. Wait a minute before checking again.");
+  if (!response.ok) throw new StorageProblem("Traice Market couldn’t look up your bucket. Wait a moment, then check again.");
   const body: unknown = await response.json().catch(() => null);
   if (!isRecord(body) || body.success !== true || !isRecord(body.data)) throw new StorageProblem(unavailable);
   const { configured, pickerUrl, connection } = body.data;

@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import type { AppHost, ComputerSecrets, StorageDetails } from "@traice/local-app";
+import { type AppHost, type ComputerSecrets, SettingsProblem, type StorageDetails } from "@traice/local-app";
 import { openInBrowser } from "@traice/local-app/open-browser";
 
 import { saveAgentInstructionsSetting, updateTraicerConfig } from "./config";
@@ -123,7 +123,13 @@ export const createFileHost = (options: {
     load: async () => {
       const settings = (await readExistingScaffold(directory))?.config ?? await readIdentity(directory);
       if (!settings) return undefined;
-      const { controlToken: _controlToken, ...secrets } = await resolveSecrets();
+      const { controlToken: _controlToken, ...secrets } = await resolveSecrets().catch(async () => {
+        // A long-running bunx session can outlive the cached CLI used to unlock settings.
+        if (!await Bun.file(options.cliPath).exists()) {
+          throw new SettingsProblem("Traicer’s command files are missing. Run the same command you used to open Traicer, then return to this tab.");
+        }
+        throw new SettingsProblem("Traicer couldn’t unlock its settings. If Varlock asks for permission, approve the request on this computer.");
+      });
       return { secrets, settings };
     },
     openInBrowser,

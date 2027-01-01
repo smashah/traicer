@@ -10,6 +10,10 @@ The current macOS and Windows packages are previews without production OS code s
 
 Check the marketplace API URL, seller account state, and device-scoped credential. Connect again from **Storage and account** in the app, or run `traicer setup --reconnect`. A generic web session cookie or buyer credential is not a replacement for the seller device credential.
 
+## R2 access passed but Traicer couldn’t reload settings
+
+Keep the bucket you chose. If the temporary command files are missing, rerun the same command you used to open Traicer, including the same version and directory. If you’re using the CLI, Varlock may ask to unlock this computer’s settings. Choose **Reload settings** to read the saved connection again. This does not upload any chats.
+
 ## Seller storage conformance failed
 
 Verify the endpoint, bucket, region, addressing style, and credential scope. Traicer must write, HEAD, fully read, presign, and delete a synthetic object; large-object operation also requires multipart permissions.

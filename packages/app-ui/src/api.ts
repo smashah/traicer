@@ -78,5 +78,5 @@ export const post = <T = { readonly ok: boolean }>(path: string, body: unknown =
 export const upload = <T>(path: string, file: File): Promise<T> =>
   request<T>(path, { body: file, method: "POST" });
 
-export const messageOf = (error: unknown): string =>
-  error instanceof ApiProblem ? error.message : "Something went wrong. Try again.";
+export const messageOf = (error: unknown, fallback = "Something went wrong. Try again."): string =>
+  error instanceof ApiProblem && error.code !== "unexpected" ? error.message : fallback;

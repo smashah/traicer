@@ -297,6 +297,18 @@ export const createFoundChatStore = (db: BunSQLiteDatabase<typeof operationalSch
         .limit(limit)
         .all()
         .map(present),
+    /** Local links only. A live exchange can share a chat key but isn't an imported transcript. */
+    importedChatKeys: (traceIds: readonly string[]): ReadonlyMap<string, string> =>
+      new Map(db
+        .select({ chatKey: traceLifecycle.chatKey, traceId: traceLifecycle.traceId })
+        .from(traceLifecycle)
+        .where(and(
+          inArray(traceLifecycle.traceId, [...traceIds]),
+          eq(traceLifecycle.provenance, "imported_transcript"),
+        ))
+        .all()
+        .flatMap(({ chatKey, traceId }) => chatKey ? [[traceId, chatKey] as const] : [])
+      ),
     /** The project each saved trace came from, for the ones whose chat is still here. */
     projectsOf: (traceIds: readonly string[]): ReadonlyMap<string, string> =>
       new Map(

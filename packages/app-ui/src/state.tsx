@@ -1,7 +1,7 @@
 import type { AppOverview } from "@traice/local-app/contract";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { get, messageOf, post } from "./api";
+import { ApiProblem, get, messageOf, post } from "./api";
 
 const BUSY_MS = 900;
 const QUIET_MS = 4_000;
@@ -98,7 +98,7 @@ export interface Loaded<T> {
 }
 
 /** Loads something, and loads it again when `key` changes. Older answers never replace newer ones. */
-export const useLoad = <T,>(load: (signal: AbortSignal) => Promise<T>, key: string): Loaded<T> => {
+export const useLoad = <T,>(load: (signal: AbortSignal) => Promise<T>, key: string, fallback?: string): Loaded<T> => {
   const [state, setState] = useState<{ readonly data?: T; readonly error?: string; readonly key: string }>({ key });
   const [round, setRound] = useState(0);
   const latest = useRef(load);
@@ -110,11 +110,11 @@ export const useLoad = <T,>(load: (signal: AbortSignal) => Promise<T>, key: stri
         if (!stop.signal.aborted) setState({ data, key });
       },
       (error: unknown) => {
-        if (!stop.signal.aborted) setState({ error: messageOf(error), key });
+        if (!stop.signal.aborted) setState({ error: messageOf(error, fallback), key });
       }
     );
     return () => stop.abort();
-  }, [key, round]);
+  }, [key, round, fallback]);
   const reload = useCallback(() => setRound((value) => value + 1), []);
   return state.key === key ? { ...state, reload } : { reload };
 };
@@ -122,15 +122,16 @@ export const useLoad = <T,>(load: (signal: AbortSignal) => Promise<T>, key: stri
 export interface Action {
   readonly clear: () => void;
   readonly error?: string;
+  readonly errorCode?: string;
   readonly isBusy: boolean;
   readonly run: (work: () => Promise<unknown>) => Promise<boolean>;
 }
 
 /** Runs one thing at a time, and keeps its problem in words. */
-export const useAction = (): Action => {
+export const useAction = (fallback?: string): Action => {
   const { refresh } = useOverview();
   const [isWorking, setIsWorking] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<{ code: string; message: string }>();
   const running = useRef(false);
   const run = useCallback(async (work: () => Promise<unknown>): Promise<boolean> => {
     if (running.current) return false;
@@ -142,15 +143,15 @@ export const useAction = (): Action => {
       await refresh();
       return true;
     } catch (problem) {
-      setError(messageOf(problem));
+      setError({ code: problem instanceof ApiProblem ? problem.code : "unexpected", message: messageOf(problem, fallback) });
       return false;
     } finally {
       running.current = false;
       setIsWorking(false);
     }
-  }, [refresh]);
+  }, [refresh, fallback]);
   const clear = useCallback(() => setError(undefined), []);
-  return { clear, ...(error ? { error } : {}), isBusy: isWorking, run };
+  return { clear, ...(error ? { error: error.message, errorCode: error.code } : {}), isBusy: isWorking, run };
 };
 
 export const openLink = (name: string): void => {
